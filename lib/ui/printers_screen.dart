@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../data/models/printer.dart';
+import '../services/os_printer_setup.dart';
+import 'os_printers_screen.dart';
 import 'print_preview.dart';
 import 'printer_form_screen.dart';
 import 'theme.dart';
@@ -12,15 +14,44 @@ class PrintersScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = AppScope.of(context).printers;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Printers')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add printer'),
+    final fab = FloatingActionButton.extended(
+      onPressed: () => _openForm(context),
+      icon: const Icon(Icons.add),
+      label: const Text('Add printer'),
+    );
+    // Android has no API for its printers: no system tab there.
+    if (!OsPrinterSetup.canManageInstalled) {
+      return Scaffold(appBar: AppBar(title: const Text('Printers')), floatingActionButton: fab, body: _appList(context));
+    }
+    return DefaultTabController(
+      length: 2,
+      child: Builder(
+        builder: (context) {
+          final tabs = DefaultTabController.of(context);
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Printers'),
+              bottom: TabBar(
+                tabs: [
+                  const Tab(icon: Icon(Icons.print_outlined), text: 'In this app'),
+                  Tab(icon: const Icon(Icons.computer_rounded), text: 'System printers (${ClientOs.current.label})'),
+                ],
+              ),
+            ),
+            floatingActionButton: ListenableBuilder(
+              listenable: tabs,
+              builder: (_, _) => tabs.index == 0 ? fab : const SizedBox.shrink(),
+            ),
+            body: TabBarView(children: [_appList(context), const OsPrintersView()]),
+          );
+        },
       ),
-      body: ListenableBuilder(
+    );
+  }
+
+  Widget _appList(BuildContext context) {
+    final store = AppScope.of(context).printers;
+    return ListenableBuilder(
         listenable: store,
         builder: (context, _) {
           final printers = store.printers;
@@ -49,7 +80,6 @@ class PrintersScreen extends StatelessWidget {
             ],
           );
         },
-      ),
     );
   }
 

@@ -80,7 +80,13 @@ class UsbPrinters {
       }
       return;
     }
-    if (Platform.isWindows) return WindowsPrinting.writeRaw(address, data);
+    if (Platform.isWindows) {
+      // "USB001", or a Windows printer whose pages come to this app: straight
+      // to the device. Otherwise a Windows printer by name, through the spooler.
+      final usb = WindowsPrinting.directUsbPort(address);
+      if (usb != null) return WindowsPrinting.writeUsbPort(usb, data);
+      return WindowsPrinting.writeRaw(address, data);
+    }
     await _linuxWrite(address, data);
   }
 
@@ -101,13 +107,21 @@ class UsbPrinters {
   /// are listed too since RAW printing works the same on any port.
   static List<UsbDevice> _windowsList() => [
     for (final p in WindowsPrinting.installedPrinters())
-      if (!p.port.startsWith('PORTPROMPT') && !p.port.startsWith('nul'))
+      // Not a queue printing into the app (IPP or PWG class driver, local port).
+      if (!p.port.startsWith('PORTPROMPT') &&
+          !p.port.startsWith('nul') &&
+          !p.port.startsWith('UP_') &&
+          p.driver != 'Microsoft IPP Class Driver')
         UsbDevice(
           name: p.name,
           address: p.name,
           isPrinter: p.port.toUpperCase().startsWith('USB'),
           deviceId: 'MDL:${p.driver};',
         ),
+    // USB printers by port, without Windows: they print even when their
+    // Windows printer has no fitting driver.
+    for (final u in WindowsPrinting.usbPorts())
+      UsbDevice(name: '${u.description.isEmpty ? 'USB printer' : u.description} (${u.port}, direct)', address: u.port, isPrinter: true),
   ];
 
   // --- Linux ---------------------------------------------------------------

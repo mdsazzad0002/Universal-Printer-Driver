@@ -8,11 +8,13 @@ import 'dart:typed_data';
 import 'package:bonsoir/bonsoir.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/connection/windows_printing.dart';
 import '../core/ipp/ipp_message.dart';
 import '../core/ipp/mini_http_server.dart';
 import '../core/raster/page_raster.dart';
 import '../data/database.dart';
 import '../data/models/print_job.dart';
+import '../data/models/paper_size.dart';
 import '../data/models/printer.dart';
 import 'print_service.dart';
 import 'printer_store.dart';
@@ -125,6 +127,7 @@ class SystemPrinter extends ChangeNotifier {
     }
     _printers.addListener(_onPrintersChanged);
     if (enabled) await start();
+    await _syncRoutes();
   }
 
   Future<void> configure({bool? enabled, int? port, bool? lanAccess, bool? rawEnabled, bool? openDrawer}) async {
@@ -199,6 +202,147 @@ class SystemPrinter extends ChangeNotifier {
 
   void _onPrintersChanged() {
     if (isRunning) unawaited(_advertise());
+    unawaited(_syncRoutes());
+  }
+
+  // ------------------------------------------- Windows printers into the app
+
+  /// Listening sockets by USB port ("USB001"): the Windows printer of a USB
+  /// printer whose driver cannot print pages (TSPL on "Generic / Text
+  /// Only") is switched to the PWG Raster Class Driver with port
+  /// "UP_USB001" to here (see OsPrinterSetup.routeThroughApp); every page
+  /// any program prints arrives here as PWG raster.
+  final _routes = <String, ServerSocket>{};
+
+  /// App printer that prints the pages of each routed USB port.
+  final _routeTargets = <String, String>{};
+
+  /// Last error of a printer's listener or job, by printer id.
+  final routeErrors = <String, String>{};
+
+  /// When each printer last got a page from Windows, by printer id.
+  final routeLastJob = <String, DateTime>{};
+  Future<void>? _routing;
+
+  /// The USB port [p] prints on directly when its Windows printer goes
+  /// into this app (or its address is the port itself); null otherwise.
+  static String? routedUsbPort(Printer p) => Platform.isWindows && p.connectionType == ConnectionType.usb
+      ? WindowsPrinting.directUsbPort(p.address)
+      : null;
+
+  /// [p]'s Windows printer sends its pages to this app.
+  bool isRoutedPrinter(Printer p) => _routeTargets.containsValue(p.id);
+
+  /// Looks again at which Windows printers go into the app (after one was
+  /// set up or undone).
+  Future<void> refreshRoutes() => _syncRoutes();
+
+  Future<void> _syncRoutes() async {
+    // One at a time; the last call wins.
+    while (_routing != null) {
+      await _routing;
+    }
+    final run = _doSyncRoutes();
+    _routing = run;
+    try {
+      await run;
+    } finally {
+      _routing = null;
+    }
+  }
+
+  Future<void> _doSyncRoutes() async {
+    final want = <String, String>{};
+    for (final p in _printers.printers) {
+      final usb = routedUsbPort(p);
+      if (usb != null) want.putIfAbsent(usb, () => p.id);
+    }
+    for (final usb in _routes.keys.where((u) => !want.containsKey(u)).toList()) {
+      await _routes.remove(usb)?.close();
+    }
+    _routeTargets
+      ..clear()
+      ..addAll(want);
+    routeErrors.removeWhere((id, _) => !want.containsValue(id));
+    for (final MapEntry(key: usb, value: id) in want.entries) {
+      if (_routes.containsKey(usb)) continue;
+      final port = WindowsPrinting.routeTcpPort(usb);
+      try {
+        final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+        s.listen((socket) => _onRouteClient(socket, usb));
+        _routes[usb] = s;
+        routeErrors.remove(id);
+      } on SocketException catch (e) {
+        routeErrors[id] = 'Cannot take Windows print jobs on port $port: ${e.osError?.message ?? e.message}';
+      }
+    }
+    notifyListeners();
+  }
+
+  void _onRouteClient(Socket socket, String usbPort) {
+    final data = BytesBuilder(copy: false);
+    var done = false;
+    void finish() {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      final bytes = data.takeBytes();
+      final printerId = _routeTargets[usbPort];
+      if (bytes.isNotEmpty && printerId != null) unawaited(_printRouted(printerId, bytes));
+    }
+
+    // The Windows TCP port closes the connection after each job.
+    socket.listen(
+      (chunk) {
+        if (data.length + chunk.length <= maxDocumentBytes) data.add(chunk);
+      },
+      onDone: finish,
+      onError: (_) => finish(),
+      cancelOnError: true,
+    );
+  }
+
+  /// A job from the Windows printer: every page (PWG raster) is cropped to
+  /// what is printed and fitted onto the paper it was laid out on when the
+  /// printer has that size, else onto its main paper (Letter / A4 from
+  /// Chrome onto a 63 × 39 mm label). Anything else is sent as it is.
+  Future<void> _printRouted(String printerId, Uint8List data) async {
+    final printer = _printers.byId(printerId);
+    if (printer == null) return;
+    routeLastJob[printerId] = DateTime.now();
+    try {
+      if (!RasterDecoder.isPwg(data) && !RasterDecoder.isUrf(data)) {
+        await _printService.submit({
+          'printer_id': printer.id,
+          'document_type': 'raw',
+          'data': base64.encode(data),
+          ..._drawer,
+        }, source: 'system');
+        return;
+      }
+      final page = RasterDecoder.pageSizeMm(data);
+      final media = page == null
+          ? null
+          : mediaOf(printer).where((m) => m.sameSize(PaperSize.label(page.$1, page.$2))).firstOrNull;
+      final (paper, _) = targetPaper(printer, media);
+      final g = printer.geometry(widthMm: paper.widthMm.floor(), heightMm: paper.heightMm?.floor());
+      final dots = g.dotsPerLine;
+      final label = printer.isLabel;
+      final maxHeight = label && paper.heightMm != null ? (paper.heightMm! * g.dotsPerMm).floor() : null;
+      final pngs = await Isolate.run(() {
+        // Full resolution (up to 2400 px) so cropping keeps the detail.
+        var pages = RasterDecoder.decode(data, targetWidth: min(RasterDecoder.firstPageWidth(data) ?? dots, 2400));
+        // Always cropped to what is printed and fitted: drivers shift pages
+        // by their own margins, and Chrome lays labels out on Letter / A4.
+        pages = [for (final p in pages) p.croppedToContent(margin: 4)];
+        return renderPages(pages, dots: dots, trim: !label, maxHeight: maxHeight);
+      });
+      await _submitPngs(printer, pngs, copies: 1, jobName: 'Windows print', source: 'system', paper: paper, center: true);
+      routeErrors.remove(printerId);
+    } on Object catch (e) {
+      routeErrors[printerId] = '$e';
+      notifyListeners();
+    }
   }
 
   Future<void> _advertise() async {
@@ -346,11 +490,16 @@ class SystemPrinter extends ChangeNotifier {
 
   /// Scaled, black/white, 1-bit PNG per page. Blank pages are dropped
   /// (unless every page is blank).
-  static List<Uint8List> renderPages(List<GrayPage> pages, {required int dots, required bool trim}) {
+  static List<Uint8List> renderPages(List<GrayPage> pages, {required int dots, required bool trim, int? maxHeight}) {
     final out = <Uint8List>[];
     Uint8List? blank;
     for (final page in pages) {
-      final mono = page.scaledToWidth(dots).toMono();
+      var width = dots;
+      // Narrower so the page is at most maxHeight tall (whole page on a label).
+      if (maxHeight != null && page.height * dots > maxHeight * page.width) {
+        width = ((page.width * maxHeight / page.height).floor() & ~7).clamp(8, dots);
+      }
+      final mono = page.scaledToWidth(width).toMono();
       if (trim) {
         final t = trimBottom(mono);
         if (t.height <= 8 + 1 && !t.data.any((b) => b != 0)) {
@@ -372,6 +521,8 @@ class SystemPrinter extends ChangeNotifier {
     required int copies,
     String? jobName,
     required String source,
+    PaperSize? paper,
+    bool center = false,
   }) async {
     if (pngs.isEmpty) throw PrintRequestException('The document has no pages');
     Map<String, dynamic> payload(List<Uint8List> pages) => {
@@ -379,9 +530,14 @@ class SystemPrinter extends ChangeNotifier {
       'document_type': 'elements',
       'job_name': ?jobName,
       'copies': copies.clamp(1, PrintService.maxCopies),
+      if (paper != null)
+        'paper': {
+          'width_mm': paper.widthMm.floor(),
+          if (printer.isLabel && paper.heightMm != null) 'height_mm': paper.heightMm!.floor().clamp(5, 1000),
+        },
       ..._drawer,
       'elements': [
-        for (final png in pages) {'type': 'image', 'base64': base64.encode(png), 'align': 'left'},
+        for (final png in pages) {'type': 'image', 'base64': base64.encode(png), 'align': center ? 'center' : 'left'},
       ],
     };
     final ids = <String>[];
@@ -602,7 +758,7 @@ class SystemPrinter extends ChangeNotifier {
       user: request.operation('requesting-user-name')?.string ?? 'anonymous',
       format: format,
       copies: copies.clamp(1, PrintService.maxCopies),
-    );
+    )..media = requestedMedia(request, printer);
     _jobs[id] = job;
     while (_jobs.length > _keepJobs) {
       _jobs.remove(_jobs.keys.first);
@@ -632,12 +788,31 @@ class SystemPrinter extends ChangeNotifier {
       final kind = _sniff(job.format, data);
       switch (kind) {
         case _DocKind.raster:
-          final dots = printer.geometry().dotsPerLine;
+          final (paper, fit) = targetPaper(printer, job.media);
+          final g = printer.geometry(widthMm: paper.widthMm.floor(), heightMm: paper.heightMm?.floor());
+          final dots = g.dotsPerLine;
           final label = printer.isLabel;
+          // A sheet shrunk onto a label keeps its whole page on the label.
+          final maxHeight = fit && label && paper.heightMm != null ? (paper.heightMm! * g.dotsPerMm).floor() : null;
           final pngs = await Isolate.run(
-            () => renderPages(RasterDecoder.decode(data, targetWidth: dots), dots: dots, trim: !label),
+            () => renderPages(
+              RasterDecoder.decode(data, targetWidth: dots),
+              dots: dots,
+              trim: !label,
+              maxHeight: maxHeight,
+            ),
           );
-          job.printJobIds.addAll(await _submitPngs(printer, pngs, copies: job.copies, jobName: job.name, source: 'system'));
+          job.printJobIds.addAll(
+            await _submitPngs(
+              printer,
+              pngs,
+              copies: job.copies,
+              jobName: job.name,
+              source: 'system',
+              paper: paper,
+              center: maxHeight != null,
+            ),
+          );
         case _DocKind.text:
           final r = await _printService.submit({
             'printer_id': printer.id,
@@ -764,20 +939,54 @@ class SystemPrinter extends ChangeNotifier {
     return '${s.substring(0, 8)}-${s.substring(8, 12)}-4${s.substring(13, 16)}-a${s.substring(17, 20)}-${s.substring(20, 32)}';
   }
 
-  /// Media the client may lay pages out on. Receipts: the roll (default),
-  /// plus A4 / Letter for apps that insist; those are scaled to the roll.
-  static List<({String name, int x, int y})> _media(Printer p) {
-    final w = p.paperWidth;
-    if (p.isLabel) {
-      final h = p.labelHeight ?? p.paperWidth;
-      return [(name: 'om_${w}x$h-label_${w}x${h}mm', x: w * 100, y: h * 100)];
+  /// Paper sizes a client may lay pages out on, the main one first: every
+  /// size set on the printer, plus A4 / Letter for programs that insist.
+  /// Sizes wider than the printer are shrunk onto its main paper.
+  static List<PaperSize> mediaOf(Printer p) {
+    final main = p.isLabel && p.labelHeight == null
+        ? PaperSize.label(p.paperWidth.toDouble(), p.paperWidth.toDouble())
+        : p.mainPaper;
+    final out = <PaperSize>[main];
+    for (final s in [...p.allPapers.skip(1), PaperSize.sheets[1], PaperSize.sheets[4]]) {
+      if (!out.any((o) => o.ippName == s.ippName)) out.add(s);
     }
-    return [
-      (name: 'om_${w}mm-roll_${w}x297mm', x: w * 100, y: 29700),
-      (name: 'iso_a4_210x297mm', x: 21000, y: 29700),
-      (name: 'na_letter_8.5x11in', x: 21590, y: 27940),
-    ];
+    return out;
   }
+
+  /// The paper the job asked for ("media" or "media-col"), when it is one
+  /// of [printer]'s.
+  static PaperSize? requestedMedia(IppMessage request, Printer printer) {
+    final media = mediaOf(printer);
+    final name = request.job('media')?.string;
+    if (name != null) {
+      final byName = media.where((m) => m.ippName == name).firstOrNull;
+      if (byName != null) return byName;
+    }
+    final col = request.job('media-col')?.value;
+    final size = col is IppCollection ? col['media-size']?.value : null;
+    if (size is IppCollection) {
+      final x = size['x-dimension']?.integer;
+      final y = size['y-dimension']?.integer;
+      if (x != null && y != null) {
+        return media.where((m) => (m.ippX - x).abs() <= 100 && (m.ippY - y).abs() <= 100).firstOrNull;
+      }
+    }
+    return null;
+  }
+
+  /// What a job on [media] prints on, and whether the page is shrunk onto
+  /// it (a sheet wider than the printer goes onto the main paper).
+  static (PaperSize, bool) targetPaper(Printer printer, PaperSize? media) {
+    if (media == null || media == mediaOf(printer).first) return (printer.mainPaper, false);
+    if ( printer.printsNatively(media) && !(printer.isLabel && media.isRoll && !printer.mainPaper.isRoll)) {
+      return (media, false);
+    }
+    return (printer.mainPaper, !media.sameSize(printer.mainPaper));
+  }
+
+  static List<({String name, int x, int y})> _media(Printer p) => [
+    for (final m in mediaOf(p)) (name: m.ippName, x: m.ippX, y: m.ippY),
+  ];
 
   List<IppAttribute> _printerAttributes(Printer p, String printerUri, String host) {
     final media = _media(p);
@@ -921,6 +1130,10 @@ td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left}code{font-si
   void dispose() {
     _printers.removeListener(_onPrintersChanged);
     unawaited(stop());
+    for (final s in _routes.values) {
+      unawaited(s.close());
+    }
+    _routes.clear();
     super.dispose();
   }
 }
@@ -956,6 +1169,9 @@ class _IppJob {
   final int copies;
   final DateTime createdAt;
   DateTime? completedAt;
+
+  /// Paper chosen in the print dialog; null = the printer's main paper.
+  PaperSize? media;
 
   /// Until the document arrives (Create-Job → Send-Document) the job is held.
   int state = held;

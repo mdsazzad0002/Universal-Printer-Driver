@@ -24,17 +24,19 @@ Future<Database> openAppDatabase({DatabaseFactory? factory, String? path}) async
   return factory.openDatabase(
     path,
     options: OpenDatabaseOptions(
-      version: 4,
+      version: 5,
       onCreate: (db, _) async {
         await _createV1(db);
         await _migrateV2(db);
         await _migrateV3(db);
         await _migrateV4(db);
+        await _migrateV5(db);
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) await _migrateV2(db);
         if (oldVersion < 3) await _migrateV3(db);
         if (oldVersion < 4) await _migrateV4(db);
+        if (oldVersion < 5) await _migrateV5(db);
       },
     ),
   );
@@ -121,6 +123,11 @@ Future<void> _migrateV3(Database db) async {
 /// v4: receipt printers can open their cash drawer by themselves.
 Future<void> _migrateV4(Database db) async {
   await db.execute("ALTER TABLE printers ADD COLUMN cash_drawer TEXT NOT NULL DEFAULT 'none'");
+}
+
+/// v5: extra paper sizes of a printer ("A4,50x30,80").
+Future<void> _migrateV5(Database db) async {
+  await db.execute('ALTER TABLE printers ADD COLUMN papers TEXT');
 }
 
 final _random = Random.secure();

@@ -33,6 +33,35 @@ class GrayPage {
     return s.finish();
   }
 
+  /// Only the part with ink (darker than [threshold]), plus [margin]
+  /// pixels; the page itself when it is blank.
+  GrayPage croppedToContent({int threshold = 200, int margin = 0}) {
+    var minX = width, minY = height, maxX = -1, maxY = -1;
+    for (var y = 0; y < height; y++) {
+      final row = y * width;
+      for (var x = 0; x < width; x++) {
+        if (pixels[row + x] < threshold) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return this;
+    minX = math.max(0, minX - margin);
+    minY = math.max(0, minY - margin);
+    maxX = math.min(width - 1, maxX + margin);
+    maxY = math.min(height - 1, maxY + margin);
+    final w = maxX - minX + 1, h = maxY - minY + 1;
+    if (w == width && h == height) return this;
+    final out = Uint8List(w * h);
+    for (var y = 0; y < h; y++) {
+      out.setRange(y * w, (y + 1) * w, pixels, (minY + y) * width + minX);
+    }
+    return GrayPage(w, h, out);
+  }
+
   /// Black/white for a thermal head. Text and line art are thresholded so
   /// they stay sharp; pages with photos or gray fills are dithered.
   MonoBitmap toMono({bool? dither}) {
@@ -184,6 +213,30 @@ class RasterDecoder {
       d.length >= 8 && String.fromCharCodes(d.sublist(0, 7)) == 'UNIRAST' && d[7] == 0;
 
   static bool isPdf(Uint8List d) => d.length >= 4 && d[0] == 0x25 && d[1] == 0x50 && d[2] == 0x44 && d[3] == 0x46;
+
+  /// Pixel width of the first page (PWG or Apple raster).
+  static int? firstPageWidth(Uint8List data) {
+    final view = ByteData.sublistView(data);
+    if (isPwg(data) && data.length >= 4 + _pwgHeaderSize) return view.getUint32(4 + 372);
+    if (isUrf(data) && data.length >= 12 + _urfHeaderSize) return view.getUint32(12 + 12);
+    return null;
+  }
+
+  /// Size of the first page in mm, from its pixels and resolution.
+  static (double, double)? pageSizeMm(Uint8List data) {
+    final view = ByteData.sublistView(data);
+    if (isPwg(data) && data.length >= 4 + _pwgHeaderSize) {
+      final dx = view.getUint32(4 + 276), dy = view.getUint32(4 + 280);
+      if (dx == 0 || dy == 0) return null;
+      return (view.getUint32(4 + 372) * 25.4 / dx, view.getUint32(4 + 376) * 25.4 / dy);
+    }
+    if (isUrf(data) && data.length >= 12 + _urfHeaderSize) {
+      final dpi = view.getUint32(12 + 20);
+      if (dpi == 0) return null;
+      return (view.getUint32(12 + 12) * 25.4 / dpi, view.getUint32(12 + 16) * 25.4 / dpi);
+    }
+    return null;
+  }
 
   static List<GrayPage> decode(Uint8List data, {required int targetWidth}) {
     if (isPwg(data)) return _decodePwg(data, targetWidth);

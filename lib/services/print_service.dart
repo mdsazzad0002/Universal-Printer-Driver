@@ -110,9 +110,9 @@ class PrintService extends ChangeNotifier {
     final paper = payload['paper'];
     if (paper != null && paper is! Map) throw const FormatException('"paper" must be an object');
     final requestedWidth = parsePaperWidth((paper as Map?)?['width_mm'], 'paper.width_mm') ?? route?.paperWidth;
-    if (requestedWidth != null && requestedWidth > printer.paperWidth) {
+    if (requestedWidth != null && requestedWidth > printer.maxPaperWidth) {
       throw PrintRequestException(
-        'paper.width_mm $requestedWidth is wider than printer "${printer.name}" (${printer.paperWidth} mm)',
+        'paper.width_mm $requestedWidth is wider than printer "${printer.name}" (${printer.maxPaperWidth} mm)',
       );
     }
     final paperWidth = requestedWidth ?? printer.paperWidth;

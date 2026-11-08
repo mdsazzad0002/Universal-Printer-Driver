@@ -1,4 +1,5 @@
 import '../../core/escpos/esc_pos_builder.dart';
+import 'paper_size.dart';
 
 /// Command language the printer understands.
 enum PrinterProtocol {
@@ -61,6 +62,7 @@ class Printer {
     this.labelGap = 2,
     this.autoCut = true,
     this.cashDrawer = CashDrawerMode.none,
+    this.papers = const [],
     this.isDefault = false,
     required this.createdAt,
   });
@@ -106,8 +108,39 @@ class Printer {
   );
   final bool autoCut;
   final CashDrawerMode cashDrawer;
+
+  /// More paper sizes besides the main one ([paperWidth] / [labelHeight]):
+  /// other labels or rolls, or sheets (A4…) printed shrunk onto the paper.
+  final List<PaperSize> papers;
   final bool isDefault;
   final DateTime createdAt;
+
+  /// The paper set in the printer form.
+  PaperSize get mainPaper => isLabel && labelHeight != null
+      ? PaperSize.label(paperWidth.toDouble(), labelHeight!.toDouble())
+      : PaperSize.roll(paperWidth.toDouble());
+
+  /// Main paper first, then the others (no duplicates).
+  List<PaperSize> get allPapers {
+    final main = mainPaper;
+    return [
+      main,
+      for (final p in papers)
+        if (!p.sameSize(main) || p.isRoll != main.isRoll) p,
+    ];
+  }
+
+  /// Widest paper the printer takes. Sheets wider than this are shrunk.
+  int get maxPaperWidth {
+    var w = paperWidth.toDouble();
+    for (final p in papers) {
+      if (!p.isSheet && p.widthMm > w) w = p.widthMm;
+    }
+    return w.floor();
+  }
+
+  /// [p] fits the printer as it is (not shrunk onto the main paper).
+  bool printsNatively(PaperSize p) => p.widthMm <= maxPaperWidth + 0.5;
 
   String get target => isDocument || connectionType != ConnectionType.network ? address : '$address:${port ?? 9100}';
 
@@ -120,6 +153,7 @@ class Printer {
     int? dpi,
     bool? autoCut,
     bool? isDefault,
+    List<PaperSize>? papers,
   }) => Printer(
     id: id,
     name: name ?? this.name,
@@ -133,6 +167,7 @@ class Printer {
     labelGap: labelGap,
     autoCut: autoCut ?? this.autoCut,
     cashDrawer: cashDrawer,
+    papers: papers ?? this.papers,
     isDefault: isDefault ?? this.isDefault,
     createdAt: createdAt,
   );
@@ -150,6 +185,7 @@ class Printer {
     'label_gap': labelGap,
     'auto_cut': autoCut ? 1 : 0,
     'cash_drawer': cashDrawer.name,
+    'papers': papers.isEmpty ? null : PaperSize.encodeList(papers),
     'is_default': isDefault ? 1 : 0,
     'created_at': createdAt.toIso8601String(),
   };
@@ -167,6 +203,7 @@ class Printer {
     labelGap: (r['label_gap'] as num?)?.toDouble() ?? 2,
     autoCut: r['auto_cut'] == 1,
     cashDrawer: CashDrawerMode.parse(r['cash_drawer'] as String?),
+    papers: PaperSize.parseList(r['papers'] as String?),
     isDefault: r['is_default'] == 1,
     createdAt: DateTime.parse(r['created_at'] as String),
   );
@@ -180,5 +217,6 @@ class Printer {
     'protocol': protocol.name,
     'is_default': isDefault,
     'cash_drawer': cashDrawer.name,
+    'paper_sizes': [for (final p in allPapers) p.key],
   };
 }

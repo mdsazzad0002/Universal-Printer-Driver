@@ -8,14 +8,24 @@ import '../core/connection/bluetooth_bridge.dart';
 import '../core/connection/ipp_connection.dart';
 import '../core/connection/printer_connection.dart';
 import '../core/connection/usb_printers.dart';
+import '../core/connection/windows_printing.dart';
 import '../data/database.dart';
+import '../data/models/paper_size.dart';
 import '../data/models/printer.dart';
+import '../services/os_printer_config.dart';
+import '../services/os_printer_setup.dart';
+import '../services/os_printer_sync.dart';
+import 'paper_picker.dart';
 import 'widgets.dart';
 
 class PrinterFormScreen extends StatefulWidget {
-  const PrinterFormScreen({super.key, this.printer});
+  const PrinterFormScreen({super.key, this.printer, this.draft});
 
+  /// The printer being edited; null adds a new one.
   final Printer? printer;
+
+  /// Values a new printer starts with (e.g. an OS printer added to the app).
+  final Printer? draft;
 
   @override
   State<PrinterFormScreen> createState() => _PrinterFormScreenState();
@@ -23,10 +33,11 @@ class PrinterFormScreen extends StatefulWidget {
 
 class _PrinterFormScreenState extends State<PrinterFormScreen> {
   final _form = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.printer?.name);
-  late final _address = TextEditingController(text: widget.printer?.address);
-  late final _port = TextEditingController(text: '${widget.printer?.port ?? 9100}');
-  late var _type = widget.printer?.connectionType ?? _types.first;
+  late final Printer? _seed = widget.printer ?? widget.draft;
+  late final _name = TextEditingController(text: _seed?.name);
+  late final _address = TextEditingController(text: _seed?.address);
+  late final _port = TextEditingController(text: '${_seed?.port ?? 9100}');
+  late var _type = _seed?.connectionType ?? _types.first;
 
   /// Bluetooth: Android native bridge, BlueZ on Linux, COM port on Windows.
   static final _types = [
@@ -34,18 +45,18 @@ class _PrinterFormScreenState extends State<PrinterFormScreen> {
     ConnectionType.network,
     if (UsbPrinters.isSupported) ConnectionType.usb,
   ];
-  late var _paperWidth = widget.printer?.paperWidth ?? 58;
-  late var _autoCut = widget.printer?.autoCut ?? true;
-  late var _cashDrawer = widget.printer?.cashDrawer ?? CashDrawerMode.none;
-  late var _protocol = widget.printer?.protocol ?? PrinterProtocol.escpos;
-  late var _dpi = widget.printer?.dpi ?? 203;
+  late var _paperWidth = _seed?.paperWidth ?? 58;
+  late var _autoCut = _seed?.autoCut ?? true;
+  late var _cashDrawer = _seed?.cashDrawer ?? CashDrawerMode.none;
+  late var _protocol = _seed?.protocol ?? PrinterProtocol.escpos;
+  late var _dpi = _seed?.dpi ?? 203;
   late final _labelWidth = TextEditingController(
-    text: widget.printer?.isLabel == true ? '${widget.printer!.paperWidth}' : '50',
+    text: _seed?.isLabel == true ? '${_seed!.paperWidth}' : '50',
   );
   late final _labelHeight = TextEditingController(
-    text: widget.printer?.isLabel == true ? (widget.printer!.labelHeight?.toString() ?? '') : '30',
+    text: _seed?.isLabel == true ? (_seed!.labelHeight?.toString() ?? '') : '30',
   );
-  late final _labelGap = TextEditingController(text: _mm(widget.printer?.labelGap ?? 2));
+  late final _labelGap = TextEditingController(text: _mm(_seed?.labelGap ?? 2));
 
   static String _mm(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 
@@ -262,6 +273,7 @@ class _PrinterFormScreenState extends State<PrinterFormScreen> {
                 Expanded(child: _mmField(_labelGap, 'Gap', decimal: true)),
               ]),
             ],
+            if (_protocol != PrinterProtocol.ipp) _papersSection(context),
             const SizedBox(height: 16),
             FilledButton(onPressed: _save, child: Text(editing ? 'Save' : 'Add printer')),
           ],
@@ -412,10 +424,77 @@ class _PrinterFormScreenState extends State<PrinterFormScreen> {
       dpi: label ? _dpi : 203,
       labelHeight: label ? int.tryParse(_labelHeight.text.trim()) : null,
       labelGap: double.tryParse(_labelGap.text.trim()) ?? 2,
+      papers: ipp ? const [] : _papers,
       isDefault: base?.isDefault ?? false,
       createdAt: base?.createdAt ?? DateTime.now(),
     );
-    await AppScope.of(context).printers.save(printer);
+    final messenger = ScaffoldMessenger.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    final services = AppScope.of(context);
+    await services.printers.save(printer);
     if (mounted) Navigator.pop(context);
+    final paperChanged = base == null ||
+        base.address != printer.address ||
+        base.protocol != printer.protocol ||
+        PaperSize.encodeList(base.allPapers) != PaperSize.encodeList(printer.allPapers);
+    if (!paperChanged || printer.isDocument) return;
+    void show(SetupResult r) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(r.message), backgroundColor: r.ok ? null : errorColor));
+    // The print dialog of other programs offers the new sizes.
+    if (base != null) await services.osPrinters.refreshPapers(printer);
+    // A printer that is an OS printer gets the same papers in the OS, so
+    // other programs — and printing without this app — use them too.
+    // Not when its Windows printer prints into the app: that one stays on A4
+    // (see OsPrinterSetup.routeThroughApp) and the app fits pages itself.
+    if (OsPrinterSync.isOsPrinter(printer) && OsPrinterConfig.isSupported && WindowsPrinting.directUsbPort(printer.address) == null) {
+      show(await OsPrinterConfig.setPaper(printer.address, printer.mainPaper, extra: printer.papers));
+    }
+  }
+
+  /// More paper sizes besides the main one.
+  late final List<PaperSize> _papers = [...?_seed?.papers];
+
+  Widget _papersSection(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Text('More paper sizes', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 4),
+        Text(
+          'Offered in the print dialog of every program (Word, browser, PDF…). Sizes wider than the printer, '
+          'like A4 on a label printer, are shrunk to fit the main paper.',
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final p in _papers)
+              InputChip(
+                label: Text(p.label),
+                onDeleted: () => setState(() => _papers.remove(p)),
+                deleteButtonTooltipMessage: 'Remove',
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('Add size'),
+              onPressed: () async {
+                final picked = await pickPaperSize(
+                  context,
+                  exclude: _papers,
+                  labels: _protocol != PrinterProtocol.escpos,
+                  rolls: _protocol == PrinterProtocol.escpos,
+                );
+                if (picked != null && !_papers.contains(picked)) setState(() => _papers.add(picked));
+              },
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

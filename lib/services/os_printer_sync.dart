@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/connection/windows_printing.dart';
 import '../data/database.dart';
 import '../data/models/printer.dart';
 import 'os_printer_setup.dart';
@@ -97,7 +98,7 @@ class OsPrinterSync extends ChangeNotifier {
       return;
     }
     final plan = planSync(
-      shared: _system.sharedPrinters,
+      shared: toAdd(_system.sharedPrinters, installed),
       installed: installed,
       expectedName: expectedName,
       expectedUri: expectedUri,
@@ -123,6 +124,38 @@ class OsPrinterSync extends ChangeNotifier {
     lastFailed = failed;
     notifyListeners();
   }
+
+  /// App printers that need an OS printer pointing at the app (the
+  /// driverless "Universal Print - …" one). Left out: printers that are
+  /// an OS printer already (Windows: printed by name or USB port); a
+  /// text-only one is fixed with [OsPrinterSetup.routeThroughApp] instead.
+  static List<Printer> toAdd(List<Printer> shared, List<InstalledPrinter> installed) => [
+    for (final p in shared)
+      if (!isOsPrinter(p)) p,
+  ];
+
+  /// The print dialog reads the paper sizes when the OS printer is added:
+  /// adds [p]'s OS printer again so it offers its new sizes.
+  Future<void> refreshPapers(Printer p) async {
+    if (!isSupported || !enabled || !_system.isRunning) return;
+    try {
+      final installed = await OsPrinterSetup.listInstalled();
+      final current = installed.where((i) => i.name == expectedName(p) && i.isUniversalPrint).firstOrNull;
+      if (current == null) return;
+      await OsPrinterSetup.removeInstalled(current);
+    } on OsPrinterException {
+      return;
+    }
+    _lastKey = '';
+    await syncNow();
+  }
+
+  /// [p] prints through the OS printer named by its address.
+  static bool isOsPrinter(Printer p) => Platform.isWindows && p.connectionType == ConnectionType.usb;
+
+  /// [p] writes straight to a USB port ("USB001"); its Windows printer,
+  /// if any, prints into the app (see [OsPrinterSetup.routeThroughApp]).
+  static bool isRouted(Printer p) => isOsPrinter(p) && WindowsPrinting.usbPortPattern.hasMatch(p.address);
 
   /// OS printer name for [p].
   static String expectedName(Printer p) =>

@@ -10,6 +10,7 @@ import '../services/os_driver_setup.dart';
 import '../services/os_printer_setup.dart';
 import '../services/os_printer_sync.dart';
 import '../services/system_printer.dart';
+import 'os_printers_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -28,7 +29,6 @@ class _SystemPrinterScreenState extends State<SystemPrinterScreen> {
   late ClientOs _os = ClientOs.current;
   late final Future<List<String>> _addresses = _lanAddresses();
   bool _busy = false;
-  Future<List<InstalledPrinter>>? _installed = OsPrinterSetup.canManageInstalled ? OsPrinterSetup.listInstalled() : null;
 
   Future<List<InstalledDriver>>? _drivers = OsDriverSetup.isSupported ? OsDriverSetup.list() : null;
   bool _showSystemDrivers = false;
@@ -36,7 +36,6 @@ class _SystemPrinterScreenState extends State<SystemPrinterScreen> {
   void _reloadInstalled() {
     if (!OsPrinterSetup.canManageInstalled) return;
     setState(() {
-      _installed = OsPrinterSetup.listInstalled();
       _drivers = OsDriverSetup.list();
     });
   }
@@ -167,7 +166,28 @@ class _SystemPrinterScreenState extends State<SystemPrinterScreen> {
         if (printers.isNotEmpty)
           SettingsGroup(title: 'Printer addresses', children: [for (final p in printers) _addressTile(context, sys, p, ips)]),
         if (OsPrinterSync.isSupported) _autoAddGroup(context, sys),
-        if (_installed != null) _installedGroup(context),
+        if (OsPrinterSetup.canManageInstalled)
+          SettingsGroup(
+            children: [
+              ListTile(
+                leading: const IconBadge(Icons.computer_rounded, size: 38),
+                title: Text('Printers on this ${ClientOs.current.label}'),
+                subtitle: const Text('Rename, change driver or paper, remove, or add them to the app'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: Text('Printers on this ${ClientOs.current.label}')),
+                        body: const OsPrintersView(),
+                      ),
+                    ),
+                  );
+                  _reloadInstalled();
+                },
+              ),
+            ],
+          ),
         if (_drivers != null) _driversGroup(context),
         SectionHeader('Set up on'),
         Padding(
@@ -234,102 +254,6 @@ class _SystemPrinterScreenState extends State<SystemPrinterScreen> {
         ),
       ],
     );
-  }
-
-  /// Printers the operating system already has, with a remove button.
-  Widget _installedGroup(BuildContext context) => FutureBuilder<List<InstalledPrinter>>(
-    future: _installed,
-    builder: (context, snap) {
-      final theme = Theme.of(context);
-      final List<Widget> rows;
-      if (snap.connectionState != ConnectionState.done) {
-        rows = [
-          const ListTile(
-            leading: SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2)),
-            title: Text('Reading printers…'),
-          ),
-        ];
-      } else if (snap.hasError) {
-        rows = [
-          ListTile(
-            leading: Icon(Icons.error_outline, color: theme.colorScheme.error),
-            title: Text('${snap.error}'),
-          ),
-        ];
-      } else if (snap.data!.isEmpty) {
-        rows = [
-          ListTile(
-            leading: const IconBadge(Icons.print_disabled_outlined, size: 38),
-            title: Text('No printers installed in ${ClientOs.current.label}'),
-          ),
-        ];
-      } else {
-        rows = [for (final p in snap.data!) _installedTile(context, p)];
-      }
-      return SettingsGroup(
-        title: 'Printers on this ${ClientOs.current.label}',
-        trailing: IconButton(
-          tooltip: 'Refresh',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.refresh_rounded, size: 20),
-          onPressed: _busy ? null : _reloadInstalled,
-        ),
-        children: rows,
-      );
-    },
-  );
-
-  Widget _installedTile(BuildContext context, InstalledPrinter p) {
-    final theme = Theme.of(context);
-    final tags = [if (p.isDefault) 'Default', if (p.isUniversalPrint) 'Universal Print', ?p.status];
-    final details = [
-      if (tags.isNotEmpty) tags.join(' · '),
-      if (p.device != null && p.device!.isNotEmpty) p.device!,
-      if (p.driver != null && p.driver!.isNotEmpty) p.driver!,
-    ];
-    return ListTile(
-      leading: IconBadge(
-        p.isUniversalPrint ? Icons.print_rounded : Icons.print_outlined,
-        size: 38,
-        color: p.enabled ? null : theme.colorScheme.outline,
-      ),
-      title: Text(p.name),
-      subtitle: details.isEmpty ? null : Text(details.join('\n')),
-      isThreeLine: details.length > 1,
-      trailing: IconButton(
-        tooltip: 'Remove from ${ClientOs.current.label}',
-        icon: Icon(Icons.delete_outline_rounded, color: theme.colorScheme.error),
-        onPressed: _busy ? null : () => _remove(context, p),
-      ),
-    );
-  }
-
-  Future<void> _remove(BuildContext context, InstalledPrinter p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Remove "${p.name}"?'),
-        content: Text(
-          'The printer is removed from ${ClientOs.current.label} for every program and user. '
-          'Pending jobs in its queue are cancelled. You can add it again later.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    final r = await OsPrinterSetup.removeInstalled(p);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    _reloadInstalled();
-    if (context.mounted) showMessage(context, r.message, error: !r.ok);
   }
 
   /// Printer drivers of the OS, with a remove button.
