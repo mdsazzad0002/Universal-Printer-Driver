@@ -10,23 +10,30 @@ import 'package:universal_print/core/escpos/rasterizer.dart';
 /// Records what was rasterised and returns a fixed 8x2 bitmap.
 class FakeRasterizer implements Rasterizer {
   final texts = <String>[];
+  final fontSizes = <double>[];
+  final imageWidths = <int>[];
 
   MonoBitmap get _bmp => MonoBitmap(8, 2, Uint8List.fromList([0xFF, 0x00]));
 
   @override
   Future<MonoBitmap> renderText(String text, {required int width, double fontSize = 24, bool bold = false, PosAlign align = PosAlign.left}) async {
     texts.add(text);
+    fontSizes.add(fontSize);
     return _bmp;
   }
 
   @override
   Future<MonoBitmap> renderRow(String left, String right, {required int width, double fontSize = 24, bool bold = false}) async {
     texts.add('$left|$right');
+    fontSizes.add(fontSize);
     return _bmp;
   }
 
   @override
-  Future<MonoBitmap> decodeImage(Uint8List encoded, {required int maxWidth}) async => _bmp;
+  Future<MonoBitmap> decodeImage(Uint8List encoded, {required int maxWidth}) async {
+    imageWidths.add(maxWidth);
+    return _bmp;
+  }
 }
 
 bool containsSeq(List<int> haystack, List<int> needle) {
@@ -143,6 +150,38 @@ void main() {
         {'type': 'cash_drawer'},
       ]);
       expect(bytes, [0x1B, 0x40, 0x1B, 0x74, 0x00, 0x1B, 0x70, 0x00, 0x19, 0xFA]);
+    });
+
+    test('zoom scales the document and renders text as an image', () async {
+      final r = FakeRasterizer();
+      final bytes = await DocumentRenderer(paperWidthMm: 58, rasterizer: r, zoom: 70).render([
+        {'type': 'text', 'value': 'Hello'},
+        {'type': 'text', 'value': 'Big', 'size': 2},
+        {'type': 'row', 'left': 'Rice', 'right': '10'},
+        {'type': 'image', 'base64': base64.encode([1, 2, 3]), 'width': 384},
+      ]);
+      // The built-in font has whole sizes only, so zoomed text is rasterised.
+      expect(r.texts, ['Hello', 'Big', 'Rice|10']);
+      expect(r.fontSizes, [24 * 0.7, 24 * 2 * 0.7, 24 * 0.7]);
+      expect(r.imageWidths, [269], reason: '70 % of 384 dots');
+      expect(containsSeq(bytes, ascii.encode('Hello')), isFalse);
+    });
+
+    test('zoom over 100 keeps the image inside the paper width', () async {
+      final r = FakeRasterizer();
+      await DocumentRenderer(paperWidthMm: 58, rasterizer: r, zoom: 150).render([
+        {'type': 'image', 'base64': base64.encode([1, 2, 3]), 'width': 300},
+      ]);
+      expect(r.imageWidths, [384], reason: '450 clamped to the 58 mm dot width');
+    });
+
+    test('without zoom ASCII text still uses the printer font', () async {
+      final r = FakeRasterizer();
+      final bytes = await DocumentRenderer(paperWidthMm: 58, rasterizer: r, zoom: 100).render([
+        {'type': 'text', 'value': 'Hello'},
+      ]);
+      expect(r.texts, isEmpty);
+      expect(containsSeq(bytes, ascii.encode('Hello')), isTrue);
     });
 
     test('unknown element type fails', () {

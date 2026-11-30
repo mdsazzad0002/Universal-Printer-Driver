@@ -36,6 +36,16 @@ class AndroidHost extends ChangeNotifier {
   final _notifiedPairings = <String>{};
   String? _lastStatus;
 
+  /// A screen Android asked us to open — "Add printer" in the system print
+  /// dialog (`AddPrinterActivity`). The UI clears it with [takeOpenScreen].
+  String? _openScreen;
+
+  String? takeOpenScreen() {
+    final screen = _openScreen;
+    _openScreen = null;
+    return screen;
+  }
+
   Future<void> init() async {
     if (!isSupported) return;
     _channel.setMethodCallHandler(_onCall);
@@ -107,6 +117,10 @@ class AndroidHost extends ChangeNotifier {
         };
       case 'submitSystemPages':
         return _submitSystemPages(Map<String, Object?>.from(call.arguments as Map));
+      case 'openScreen':
+        _openScreen = (call.arguments as Map?)?['screen'] as String?;
+        notifyListeners();
+        return {'success': true};
       case 'submitIntent':
         break;
       default:

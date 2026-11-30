@@ -48,6 +48,12 @@ class PrintService extends ChangeNotifier {
   final PrinterConnection Function(Printer) _connectionFor;
 
   static const maxCopies = 20;
+
+  /// `zoom` range in percent. Receipt printers only; label and A4 printers
+  /// have a fixed page and ignore it.
+  static const minZoom = 30;
+  static const maxZoom = 200;
+
   static const _sendAttempts = 2;
 
   Future<void> _queue = Future.value();
@@ -145,6 +151,9 @@ class PrintService extends ChangeNotifier {
     if (copies < 1 || copies > maxCopies) {
       throw PrintRequestException('"copies" must be between 1 and $maxCopies');
     }
+    // Checked here so the software gets the error back instead of a job that
+    // fails later; [zoomOf] reads the same value again when it prints.
+    zoomOf(payload);
 
     final now = DateTime.now();
     final job = PrintJob(
@@ -201,6 +210,21 @@ class PrintService extends ChangeNotifier {
     source: source,
     clientId: clientId,
   );
+
+  /// A job's `zoom` in percent (default 100), like a browser's zoom: 70
+  /// prints everything at 70 % of its size, so more fits on a line, 150 at
+  /// one and a half times. Throws when it is not a number in range.
+  static int zoomOf(Map<String, dynamic> payload) {
+    final zoom = switch (payload['zoom']) {
+      null => 100,
+      num n => n.round(),
+      _ => throw const FormatException('"zoom" must be a number of percent'),
+    };
+    if (zoom < minZoom || zoom > maxZoom) {
+      throw PrintRequestException('"zoom" must be between $minZoom and $maxZoom (percent)');
+    }
+    return zoom;
+  }
 
   /// Whether a job on [printer] also opens the cash drawer: the job's
   /// `open_drawer` decides when given, otherwise the printer's [CashDrawerMode].
@@ -338,6 +362,7 @@ class PrintService extends ChangeNotifier {
         paperWidthMm: geometry.widthMm,
         rasterizer: _rasterizer,
         autoCut: printer.autoCut,
+        zoom: zoomOf(job.payload),
       ).render(elements),
     };
     // The drawer opens once per job, not per copy, while the receipt prints.

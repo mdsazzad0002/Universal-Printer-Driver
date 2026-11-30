@@ -152,13 +152,24 @@ class DocumentRenderer {
     required this.paperWidthMm,
     required this.rasterizer,
     this.autoCut = true,
+    this.zoom = 100,
   });
 
   final int paperWidthMm;
   final Rasterizer rasterizer;
   final bool autoCut;
 
+  /// Size of the whole document in percent, like a browser's zoom: 70 prints
+  /// everything at 70 % (so more fits on a line), 150 at one and a half
+  /// times. Text is rendered as an image while zoomed, because the printer's
+  /// built-in font only has whole-number sizes.
+  final int zoom;
+
   static const _baseFontSize = 24.0;
+
+  double get _scale => zoom / 100;
+
+  bool get _zoomed => zoom != 100;
 
   Future<Uint8List> render(List<Element> elements) async {
     final b = EscPosBuilder(paperWidthMm: paperWidthMm)..init();
@@ -173,11 +184,11 @@ class DocumentRenderer {
         case 'text':
           final value = '${e['value'] ?? ''}';
           final size = _int(e['size'], 1).clamp(1, 4);
-          if (needsRaster(value)) {
+          if (_zoomed || needsRaster(value)) {
             b.raster(await rasterizer.renderText(
               value,
               width: dots,
-              fontSize: _baseFontSize * size,
+              fontSize: _baseFontSize * size * _scale,
               bold: bold,
               align: align,
             ));
@@ -194,8 +205,14 @@ class DocumentRenderer {
         case 'row':
           final left = '${e['left'] ?? ''}';
           final right = '${e['right'] ?? ''}';
-          if (needsRaster(left) || needsRaster(right)) {
-            b.raster(await rasterizer.renderRow(left, right, width: dots, bold: bold));
+          if (_zoomed || needsRaster(left) || needsRaster(right)) {
+            b.raster(await rasterizer.renderRow(
+              left,
+              right,
+              width: dots,
+              fontSize: _baseFontSize * _scale,
+              bold: bold,
+            ));
           } else {
             b.bold(bold);
             for (final l in formatRow(left, right, b.charsPerLine)) {
@@ -210,17 +227,17 @@ class DocumentRenderer {
         case 'barcode':
           b
             ..align(PosAlign.center)
-            ..barcode128('${e['value'] ?? ''}', height: _int(e['height'], 80))
+            ..barcode128('${e['value'] ?? ''}', height: _scaled(_int(e['height'], 80), 1, 255))
             ..align(PosAlign.left);
         case 'qr':
           b
             ..align(PosAlign.center)
-            ..qr('${e['value'] ?? ''}', moduleSize: _int(e['size'], 6))
+            ..qr('${e['value'] ?? ''}', moduleSize: _scaled(_int(e['size'], 6), 1, 16))
             ..align(PosAlign.left);
         case 'image':
           final bitmap = await rasterizer.decodeImage(
             _base64(e['base64'], i),
-            maxWidth: _int(e['width'], dots).clamp(8, dots),
+            maxWidth: _scaled(_int(e['width'], dots), 8, dots),
           );
           b.raster(bitmap.aligned(dots, e['align'] == null ? PosAlign.center : align));
         case 'cut':
@@ -245,6 +262,9 @@ class DocumentRenderer {
     }
     return b.build();
   }
+
+  /// [value] at the document's zoom, kept inside what the printer accepts.
+  int _scaled(int value, int min, int max) => (value * _scale).round().clamp(min, max);
 }
 
 Uint8List _base64(Object? value, int index) {

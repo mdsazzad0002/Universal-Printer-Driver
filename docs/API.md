@@ -323,6 +323,7 @@ printer, is rejected with `422`, so check `protocol` when you pick a route.
 | *(neither)* | Default printer. |
 | `reference` | Your own unique id (invoice no., order id). A second request with the same `reference` is **not printed again**; you get the first job back with `"duplicate": true`. Use it so retries after a network error are safe. |
 | `copies` | 1–20. Default: the route's copies, otherwise 1. |
+| `zoom` | Size of the whole document in percent, 30–200. Default 100. Works like a browser's zoom: `70` prints everything at 70 % of its size, so more fits on a line; `150` prints it half again as large. **Receipt (ESC/POS) printers only** — label and A4 printers have a fixed page and ignore it. Because the printer's built-in font has whole sizes only, zoomed text is rendered as an image, which also prints any Unicode (Bangla) correctly. `image` elements are scaled too, never past the paper width. |
 | `paper.width_mm` | Lays out this job for this paper width (40–112). It must not be wider than the printer's paper. Default: the route's override, otherwise the printer's width. |
 | `paper.height_mm` | **Label printers:** label height for this job (5–1000), overriding the printer's label size. **Receipt printers:** ignored, because a roll is continuous and the length follows the content. |
 | `document_type` | `receipt` (default), `elements`, `text`, `raw`. See [Document formats](#document-formats). |
@@ -335,6 +336,7 @@ printer, is rejected with `422`, so check `protocol` when you pick a route.
 printer      =  printer_id  ▸  route's printer  ▸  default printer
 paper width  =  paper.width_mm  ▸  route's paper_width_mm  ▸  printer's paper width
 copies       =  copies  ▸  route's copies  ▸  1
+zoom         =  zoom  ▸  100
 ```
 
 Response `202 Accepted` (`200` when it is a duplicate):

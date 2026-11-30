@@ -794,14 +794,20 @@ class SystemPrinter extends ChangeNotifier {
           final label = printer.isLabel;
           // A sheet shrunk onto a label keeps its whole page on the label.
           final maxHeight = fit && label && paper.heightMm != null ? (paper.heightMm! * g.dotsPerMm).floor() : null;
-          final pngs = await Isolate.run(
-            () => renderPages(
-              RasterDecoder.decode(data, targetWidth: dots),
-              dots: dots,
-              trim: !label,
-              maxHeight: maxHeight,
-            ),
-          );
+          final pngs = await Isolate.run(() {
+            // A page that was laid out on another sheet (the browser printed
+            // an A4 or Letter page to this roll) carries that sheet's empty
+            // margins. Scaling it whole would print a thumbnail in the middle
+            // of the paper, so crop it to what is actually on the page first
+            // and fit that to the roll — like the RAW path does for Windows
+            // drivers. Decoded at full resolution (up to 2400 px) so the crop
+            // keeps the detail. A page that already came on this printer's
+            // own paper is left alone.
+            final target = fit ? min(RasterDecoder.firstPageWidth(data) ?? dots, 2400) : dots;
+            var pages = RasterDecoder.decode(data, targetWidth: target);
+            if (fit) pages = [for (final p in pages) p.croppedToContent(margin: 4)];
+            return renderPages(pages, dots: dots, trim: !label, maxHeight: maxHeight);
+          });
           job.printJobIds.addAll(
             await _submitPngs(
               printer,

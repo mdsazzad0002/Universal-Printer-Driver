@@ -67,6 +67,14 @@
                 <data android:mimeType="application/pdf"/>
             </intent-filter>
         </activity>
+        <!-- "Add printer" in the system print dialog → the app's Add printer form -->
+        <activity
+            android:name=".AddPrinterActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="Add printer"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <service
             android:name=".PrintForegroundService"
             android:exported="false"

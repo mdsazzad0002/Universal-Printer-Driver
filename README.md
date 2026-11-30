@@ -121,7 +121,14 @@ flutter config --enable-linux-desktop
 
 ### Build and run
 
+**Quit the running app first.** Universal Print stays alive in the background
+(it starts at login and closing the window only hides it) and allows a single
+instance, so starting a new build only brings the **old running one** to the
+front — your changes do not show up. Quit it with **Menu → Quit Universal
+Print** in the app, or with the `pkill` line below.
+
 ```bash
+pkill -f 'bundle/universal_print'     # quit the running app (debug or release)
 flutter run -d linux                  # debug, hot reload
 
 flutter build linux --release
@@ -129,6 +136,11 @@ flutter build linux --release
 
 ./build/linux/x64/release/bundle/universal_print
 ```
+
+Check which build is running with
+`ps -o lstart,cmd -C universal_print`: a start time older than the binary
+(`ls -l build/linux/x64/release/bundle/universal_print`) means you are looking
+at the old one.
 
 To install it on another PC, copy the **whole `bundle/` folder**, not just the
 binary, because the `lib/` and `data/` folders next to it are required.
@@ -217,7 +229,13 @@ flutter doctor            # "Visual Studio" must show a green tick
 
 ### Build and run
 
+**Quit the running app first** — like on Linux, it keeps running in the
+background and allows a single instance, so a new build would just bring the
+old running one to the front. Use **Menu → Quit Universal Print**, or the
+`taskkill` line below.
+
 ```powershell
+taskkill /IM universal_print.exe /F   # quit the running app
 flutter run -d windows                # debug, hot reload
 
 flutter pub get

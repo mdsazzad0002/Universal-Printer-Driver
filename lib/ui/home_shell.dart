@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
+import '../services/android_host.dart';
 import '../services/local_api_server.dart';
 import 'api_screen.dart';
 import 'dashboard_screen.dart';
 import 'jobs_screen.dart';
 import 'menu_screen.dart';
+import 'printer_form_screen.dart';
 import 'printers_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -18,18 +20,45 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   var _index = 0;
   LocalApiServer? _api;
+  AndroidHost? _host;
   final _shownPairings = <String>{};
+  bool _openingForm = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _api ??= AppScope.of(context).apiServer..addListener(_onApiChanged);
+    if (_host == null) {
+      _host = AppScope.of(context).host..addListener(_onHostChanged);
+      // The request can arrive before the UI exists (cold start from the
+      // system print dialog), so check what is already waiting.
+      _onHostChanged();
+    }
   }
 
   @override
   void dispose() {
     _api?.removeListener(_onApiChanged);
+    _host?.removeListener(_onHostChanged);
     super.dispose();
+  }
+
+  /// Android sent us somewhere — today only "Add printer" from the system
+  /// print dialog, which has no way to create a printer itself.
+  void _onHostChanged() {
+    if (_host!.takeOpenScreen() != 'add_printer' || _openingForm) return;
+    _openingForm = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _openingForm = false;
+        return;
+      }
+      setState(() => _index = 1);
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const PrinterFormScreen()),
+      );
+      _openingForm = false;
+    });
   }
 
   /// A software asked to pair: let the user approve it.

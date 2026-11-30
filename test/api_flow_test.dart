@@ -154,6 +154,26 @@ void main() {
     expect((await call('GET', '/api/config', token: profile.token)).$1, 401);
   });
 
+  test('zoom is checked when the job is accepted', () async {
+    final (s1, e1) = await call('POST', '/api/print', body: {
+      'document_type': 'text', 'content': 'x', 'zoom': 10,
+    });
+    expect(s1, 422);
+    expect(e1['error'], contains('between 30 and 200'));
+
+    final (s2, e2) = await call('POST', '/api/print', body: {
+      'document_type': 'text', 'content': 'x', 'zoom': 'big',
+    });
+    expect(s2, 422);
+    expect(e2['error'], contains('"zoom"'));
+
+    final (s3, job) = await call('POST', '/api/print', body: {
+      'document_type': 'text', 'content': 'x', 'zoom': 70,
+    });
+    expect(s3, 202);
+    expect((await waitDone(job['job_id'] as String)).status, JobStatus.completed);
+  });
+
   test('PDF goes only to A4 (IPP) printers, one IPP job per copy', () async {
     await printers.save(Printer(
       id: 'office', name: 'office', connectionType: ConnectionType.network, address: '10.0.0.7',
