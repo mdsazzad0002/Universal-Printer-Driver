@@ -23,7 +23,7 @@ class AndroidHost extends ChangeNotifier {
   final PrinterStore _printers;
   final SystemPrinter _system;
 
-  static const _channel = MethodChannel('com.bdsoft.universal_print/host');
+  static const _channel = MethodChannel('com.dengrweb.universal_printer/host');
 
   static bool get isSupported => !kIsWeb && Platform.isAndroid;
 

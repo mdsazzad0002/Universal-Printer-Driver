@@ -26,7 +26,9 @@ class SystemPrinterScreen extends StatefulWidget {
 }
 
 class _SystemPrinterScreenState extends State<SystemPrinterScreen> {
-  late ClientOs _os = ClientOs.current;
+  // An iPhone / iPad cannot be a print client of the app (no OS printer
+  // queue), so it only shows the steps for other devices.
+  late ClientOs _os = Platform.isIOS ? ClientOs.windows : ClientOs.current;
   late final Future<List<String>> _addresses = _lanAddresses();
   bool _busy = false;
 
@@ -368,7 +370,7 @@ class _SystemPrinterScreenState extends State<SystemPrinterScreen> {
   }
 
   /// Is the app running on the OS the instructions are for?
-  bool get _here => _os == ClientOs.current;
+  bool get _here => !Platform.isIOS && _os == ClientOs.current;
 
   /// Address another device uses, or this device's loopback.
   String _uri(SystemPrinter sys, Printer? p, List<String> ips, {String scheme = 'ipp'}) =>

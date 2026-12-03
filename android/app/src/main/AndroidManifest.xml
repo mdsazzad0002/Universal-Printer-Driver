@@ -18,7 +18,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
-        android:label="Universal Print"
+        android:label="Universal Printer"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -49,14 +49,14 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:label="Universal Print"
+            android:label="Universal Printer"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
-                <action android:name="com.bdsoft.universal_print.action.PRINT"/>
+                <action android:name="com.dengrweb.universal_printer.action.PRINT"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <intent-filter>
-                <action android:name="com.bdsoft.universal_print.action.OPEN_DRAWER"/>
+                <action android:name="com.dengrweb.universal_printer.action.OPEN_DRAWER"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <intent-filter android:label="Print">

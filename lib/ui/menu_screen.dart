@@ -6,6 +6,7 @@ import '../services/android_host.dart';
 import '../services/desktop_background.dart';
 import '../services/local_api_server.dart';
 import '../services/support_store.dart';
+import 'about_screen.dart';
 import 'api_profiles_screen.dart';
 import 'api_screen.dart';
 import 'org_items_screen.dart';
@@ -62,7 +63,7 @@ class _MenuScreenState extends State<MenuScreen> with WidgetsBindingObserver {
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Universal Print', style: theme.textTheme.titleLarge),
+                        Text('Universal Printer', style: theme.textTheme.titleLarge),
                         const SizedBox(height: 2),
                         Text(
                           'Version ${LocalApiServer.version}',
@@ -179,12 +180,23 @@ class _MenuScreenState extends State<MenuScreen> with WidgetsBindingObserver {
                     ),
                     ListTile(
                       leading: IconBadge(Icons.power_settings_new_rounded, size: 38, color: theme.colorScheme.error),
-                      title: const Text('Quit Universal Print'),
+                      title: const Text('Quit Universal Printer'),
                       subtitle: const Text('Stops the print API and the system printer until it is opened again'),
                       onTap: () => _confirmQuit(context),
                     ),
                   ],
                 ),
+              SettingsGroup(
+                title: 'Settings',
+                children: [
+                  _MenuItem(
+                    icon: Icons.info_outline_rounded,
+                    title: 'About',
+                    subtitle: 'Version ${LocalApiServer.version}, developer, licenses',
+                    builder: (_) => const AboutScreen(),
+                  ),
+                ],
+              ),
               _contactGroup(context, s.support),
             ],
           );
@@ -300,7 +312,7 @@ class _MenuScreenState extends State<MenuScreen> with WidgetsBindingObserver {
                 leading: const IconBadge(Icons.language_rounded, size: 38),
                 title: const Text('Website'),
                 subtitle: Text(info.website!),
-                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () => openLink(context, web(info.website!)),
               ),
             if (info.address != null)

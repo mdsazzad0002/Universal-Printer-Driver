@@ -21,7 +21,7 @@ class BluetoothDevice {
 /// RFCOMM ([LinuxBluetooth]) on Linux, the virtual COM port of the paired
 /// printer on Windows ([WindowsPrinting]).
 class BluetoothBridge {
-  static const _channel = MethodChannel('com.bdsoft.universal_print/bluetooth');
+  static const _channel = MethodChannel('com.dengrweb.universal_printer/bluetooth');
 
   static bool get isSupported => Platform.isAndroid || Platform.isLinux || Platform.isWindows;
 

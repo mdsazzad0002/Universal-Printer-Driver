@@ -1,0 +1,152 @@
+<!doctype html>
+<!--
+  Example 4: barcode / price labels (Tailwind + universal-print.js).
+
+  - Prints on the "label" route (choose a TSPL/ZPL label printer for it in
+    02-setup-tailwind.html or in the app). Receipt printers work too.
+  - Label size and the last 10 labels are remembered in localStorage.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Labels · Universal Printer</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <link rel="icon" href="../assets/logo.png">
+  <script src="universal-print.js"></script>
+  <script src="../layout.js" defer></script>
+  <style type="text/tailwindcss">
+    @layer components {
+      input.f { @apply mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 ring-1 ring-transparent focus:bg-white focus:ring-emerald-500 focus:outline-none dark:bg-slate-800 dark:focus:bg-slate-900; }
+    }
+  </style>
+</head>
+<body data-page="labels">
+  <div class="mx-auto max-w-5xl px-4 py-10 sm:px-8">
+    <div class="text-sm font-medium text-emerald-600 dark:text-emerald-400">Example 4 · Tailwind · labels</div>
+    <h1 class="mt-2 text-3xl font-bold tracking-tight">Barcode labels</h1>
+    <p class="mt-2 text-slate-600 dark:text-slate-400">Prints on the <code>label</code> route. Size and recent labels are remembered in this browser.</p>
+  <main class="mt-8 grid gap-6 md:grid-cols-[1fr_340px]">
+    <section class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+      <div class="mb-5 flex justify-center rounded-2xl bg-slate-100 p-5 dark:bg-slate-800/60">
+        <div class="w-56 rounded-lg bg-white p-3 text-center text-slate-900 shadow-md ring-1 ring-slate-200">
+          <div id="pvName" class="truncate text-sm font-bold">Product name</div>
+          <div class="my-2 h-10 bg-[repeating-linear-gradient(90deg,#0f172a_0_2px,transparent_2px_4px,#0f172a_4px_5px,transparent_5px_8px)]"></div>
+          <div id="pvCode" class="font-mono text-[10px] tracking-widest">0000000000</div>
+          <div id="pvPrice" class="mt-1 text-lg font-extrabold"></div>
+        </div>
+      </div>
+      <form id="form" class="space-y-4">
+        <label class="block text-sm font-medium">Product name
+          <input name="name" required class="f" placeholder="Basmati Rice 1kg">
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block text-sm font-medium">Barcode
+            <input name="barcode" required class="f font-mono" placeholder="8901234567890">
+          </label>
+          <label class="block text-sm font-medium">Price
+            <input name="price" type="number" step="0.01" class="f" placeholder="180">
+          </label>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <label class="block text-sm font-medium">Copies
+            <input name="copies" type="number" min="1" max="20" value="1" class="f">
+          </label>
+          <label class="block text-sm font-medium">Width mm
+            <input name="width" type="number" min="40" max="112" class="f" placeholder="50">
+          </label>
+          <label class="block text-sm font-medium">Height mm
+            <input name="height" type="number" min="5" max="1000" class="f" placeholder="30">
+          </label>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Leave the size empty to use the printer's own label size.</p>
+        <button class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 py-3 font-semibold text-white shadow-lg shadow-emerald-600/20 transition active:scale-[.98] cursor-pointer">Print labels</button>
+        <p id="status" class="min-h-5 text-center text-sm"></p>
+      </form>
+    </section>
+
+    <section class="h-fit rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+      <h2 class="mb-3 font-semibold">Recent labels</h2>
+      <ul id="recent" class="divide-y divide-slate-200 text-sm dark:divide-slate-800"></ul>
+    </section>
+  </main>
+  </div>
+
+  <script>
+    const up = new UniversalPrint({ clientId: 'my-web-pos', clientName: 'My Web POS' });
+    const form = document.getElementById('form');
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    // Restore the remembered label size.
+    const size = up.settings.labelSize || {};
+    form.width.value = size.width || '';
+    form.height.value = size.height || '';
+
+    function renderRecent() {
+      const recent = up.settings.recentLabels || [];
+      document.getElementById('recent').innerHTML = recent.map((l, i) => `
+        <li class="flex items-center gap-3 py-2">
+          <div class="grow"><div class="font-medium">${esc(l.name)}</div>
+            <div class="font-mono text-xs text-slate-500">${esc(l.barcode)} ${l.price ? '· ৳ ' + esc(l.price) : ''}</div></div>
+          <button data-use="${i}" class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800 cursor-pointer">Use</button>
+        </li>`).join('') || '<li class="py-2 text-slate-500">Nothing printed yet</li>';
+    }
+    document.getElementById('recent').onclick = e => {
+      const i = e.target.dataset.use;
+      if (i === undefined) return;
+      const l = up.settings.recentLabels[i];
+      form.name.value = l.name; form.barcode.value = l.barcode; form.price.value = l.price || ''; preview();
+    };
+
+    function status(text, ok) {
+      const el = document.getElementById('status');
+      el.className = 'min-h-5 text-center text-sm ' + (ok === undefined ? 'text-slate-500' : ok ? 'text-emerald-600' : 'text-rose-600');
+      el.textContent = text;
+    }
+
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const label = { name: form.name.value.trim(), barcode: form.barcode.value.trim(), price: form.price.value };
+      const width = +form.width.value || undefined;
+      const height = +form.height.value || undefined;
+
+      up.save({
+        labelSize: { width, height },
+        recentLabels: [label, ...(up.settings.recentLabels || []).filter(l => l.barcode !== label.barcode)].slice(0, 10),
+      });
+      renderRecent();
+
+      status('Printing…');
+      try {
+        const job = await up.print({
+          route: 'label',
+          reference: `LBL-${label.barcode}-${Date.now()}`,
+          copies: Math.min(20, Math.max(1, +form.copies.value || 1)),
+          ...(width || height ? { paper: { width_mm: width, height_mm: height } } : {}),
+          document_type: 'elements',
+          elements: [
+            { type: 'text', value: label.name, align: 'center', bold: true },
+            { type: 'barcode', value: label.barcode, height: 60 },
+            label.price && { type: 'text', value: `Price: ${label.price}`, align: 'center', bold: true, size: 2 },
+          ].filter(Boolean),
+        });
+        const done = await up.waitForJob(job.job_id, { onStatus: s => status(`${s}…`) });
+        status(done.status === 'completed' ? `Printed on ${done.printer_name}` : (done.error || done.status), done.status === 'completed');
+      } catch (err) {
+        status(err.status === 0 ? err.message : `${err.message}. Check the printer setup page.`, false);
+      }
+    };
+
+    // Live preview.
+    function preview() {
+      document.getElementById('pvName').textContent = form.name.value || 'Product name';
+      document.getElementById('pvCode').textContent = form.barcode.value || '0000000000';
+      document.getElementById('pvPrice').textContent = form.price.value ? `৳ ${form.price.value}` : '';
+    }
+    form.addEventListener('input', preview);
+
+    renderRecent();
+    preview();
+  </script>
+</body>
+</html>

@@ -422,7 +422,7 @@ Response `202` is a normal job (see [Job status](#job-status)). A label or A4
 printer is rejected with `422`.
 
 Without HTTP, on the same phone: the Intent action
-`com.bdsoft.universal_print.action.OPEN_DRAWER` (see [Android Intent](#android-intent-no-http)).
+`com.dengrweb.universal_printer.action.OPEN_DRAWER` (see [Android Intent](#android-intent-no-http)).
 
 The drawer is best left to your software: send `open_drawer: true` or `false` on every
 job, so the printer's own setting never decides.
@@ -643,6 +643,10 @@ Chrome. The port can be changed in the app.
 
 ## Code examples
 
+Ready-to-run web pages (plain HTML, Tailwind, localStorage token and settings,
+POS checkout, labels) and a reusable `universal-print.js` client are in
+[`examples/`](examples/README.md). Open [`index.html`](index.html) or the hosted docs at https://mdsazzad0002.github.io/Universal-Printer-Driver/.
+
 ### JavaScript (web POS)
 
 ```js
@@ -744,8 +748,8 @@ device* is on, then add the `token` extra). The app does not open; it queues
 the job and returns at once.
 
 ```kotlin
-val print = Intent("com.bdsoft.universal_print.action.PRINT")
-    .setPackage("com.bdsoft.universal_print")
+val print = Intent("com.dengrweb.universal_printer.action.PRINT")
+    .setPackage("com.dengrweb.universal_printer")
     .putExtra("payload", """{"route":"invoice","reference":"INV-1001",
         "document_type":"receipt","content":{"items":[{"name":"Tea","qty":2,"price":20}],"total":40}}""")
 
@@ -771,8 +775,8 @@ launcher.launch(print)
 Open the cash drawer without printing (same result extras, a normal job):
 
 ```kotlin
-val drawer = Intent("com.bdsoft.universal_print.action.OPEN_DRAWER")
-    .setPackage("com.bdsoft.universal_print")
+val drawer = Intent("com.dengrweb.universal_printer.action.OPEN_DRAWER")
+    .setPackage("com.dengrweb.universal_printer")
     .putExtra("route", "invoice")                // optional: or "printer_id"; default printer otherwise
     .putExtra("reference", "INV-1001-DRAWER")    // optional: never opens twice for the same reference
 launcher.launch(drawer)
@@ -790,7 +794,7 @@ On Android 11+ add this to your manifest so your app can see Universal Print:
 
 ```xml
 <queries>
-    <package android:name="com.bdsoft.universal_print"/>
+    <package android:name="com.dengrweb.universal_printer"/>
 </queries>
 ```
 

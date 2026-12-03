@@ -112,9 +112,10 @@ class SystemPrinter extends ChangeNotifier {
 
   Future<void> init() async {
     // On unless turned off: the OS printers added for the app print here.
-    // Android prints through its print service and needs no server.
+    // Android prints through its print service and needs no server; iOS
+    // suspends it in the background and has no OS queue to point at it.
     final saved = await _settings.get('sys_enabled');
-    enabled = saved == null ? !Platform.isAndroid : saved == 'true';
+    enabled = saved == null ? !(Platform.isAndroid || Platform.isIOS) : saved == 'true';
     port = int.tryParse(await _settings.get('sys_port') ?? '') ?? defaultPort;
     // Off unless turned on: anyone on the Wi-Fi could print otherwise.
     lanAccess = (await _settings.get('sys_lan')) == 'true';

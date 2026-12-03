@@ -1,0 +1,255 @@
+<!doctype html>
+<!--
+  Example 5: a small Vue 3 app from a CDN (no build step) with Tailwind and
+  universal-print.js.
+
+  - Reactive connection status, printers and routes.
+  - Compose a receipt, plain text or label and print it on any route.
+  - Job history with live status, kept in localStorage.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vue print console · Universal Printer</title>
+  <link rel="icon" href="../assets/logo.png">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="universal-print.js"></script>
+  <script src="../layout.js" defer></script>
+  <style>[v-cloak] { display: none; }</style>
+</head>
+<body data-page="vue">
+  <div id="app" v-cloak class="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+    <div class="text-sm font-medium text-emerald-600 dark:text-emerald-400">Example 5 · Vue 3 (CDN) · Tailwind</div>
+    <div class="mt-2 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="text-3xl font-bold tracking-tight">Print console</h1>
+        <p class="mt-2 text-slate-600 dark:text-slate-400">A small Vue app: pick a print type, write the document, print, and follow the job.</p>
+      </div>
+      <button @click="refresh" class="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold ring-1 ring-slate-300 transition hover:bg-white dark:ring-slate-700 dark:hover:bg-slate-900 cursor-pointer">
+        <svg :class="['size-4', loading && 'animate-spin']" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-3-6.7L21 8M21 3v5h-5"/></svg>
+        Refresh
+      </button>
+    </div>
+
+    <!-- Status -->
+    <div class="mt-6 grid gap-4 sm:grid-cols-3">
+      <div class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">App</div>
+        <div class="mt-2 flex items-center gap-2 text-lg font-semibold">
+          <span :class="['size-2.5 rounded-full', status.color]"></span>{{ status.label }}
+        </div>
+      </div>
+      <div class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Printers</div>
+        <div class="mt-2 text-lg font-semibold">{{ printers.length }}</div>
+      </div>
+      <div class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Jobs this session</div>
+        <div class="mt-2 text-lg font-semibold">{{ history.length }}</div>
+      </div>
+    </div>
+
+    <div v-if="error" class="mt-4 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/20">
+      {{ error }} <a href="02-setup-tailwind.html" class="font-semibold underline">Open printer setup</a>
+    </div>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
+      <!-- Compose -->
+      <section class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div class="flex flex-wrap gap-2">
+          <button v-for="t in types" :key="t.id" @click="form.type = t.id"
+                  :class="['rounded-xl px-4 py-2 text-sm font-semibold transition cursor-pointer',
+                           form.type === t.id ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700']">
+            {{ t.label }}
+          </button>
+        </div>
+
+        <div class="mt-5 grid gap-4 sm:grid-cols-2">
+          <label class="block text-sm font-medium">Print type (route)
+            <select v-model="form.route" class="mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+              <option v-for="r in routeOptions" :key="r.key" :value="r.key">{{ r.name }}{{ r.printer_name ? ' → ' + r.printer_name : ' → default printer' }}</option>
+            </select>
+          </label>
+          <label class="block text-sm font-medium">Copies
+            <input v-model.number="form.copies" type="number" min="1" max="20" class="mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+          </label>
+        </div>
+
+        <!-- Receipt -->
+        <div v-if="form.type === 'receipt'" class="mt-5">
+          <div class="text-sm font-medium">Items</div>
+          <div v-for="(item, i) in form.items" :key="i" class="mt-2 grid grid-cols-[1fr_70px_90px_36px] gap-2">
+            <input v-model="item.name" placeholder="Item" class="rounded-xl border-0 bg-slate-100 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+            <input v-model.number="item.qty" type="number" min="1" class="rounded-xl border-0 bg-slate-100 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+            <input v-model.number="item.price" type="number" min="0" class="rounded-xl border-0 bg-slate-100 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+            <button @click="form.items.splice(i, 1)" class="rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 cursor-pointer" title="Remove">✕</button>
+          </div>
+          <button @click="form.items.push({ name: '', qty: 1, price: 0 })" class="mt-3 text-sm font-semibold text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer">+ Add item</button>
+          <label class="mt-4 flex items-center gap-2 text-sm">
+            <input type="checkbox" v-model="form.cash" class="size-4 accent-emerald-600"> Paid in cash (opens the drawer if the printer is set to)
+          </label>
+        </div>
+
+        <!-- Text -->
+        <textarea v-if="form.type === 'text'" v-model="form.text" rows="7"
+                  class="mt-5 w-full rounded-xl border-0 bg-slate-100 p-3 font-mono text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800"></textarea>
+
+        <!-- Label -->
+        <div v-if="form.type === 'label'" class="mt-5 grid gap-4 sm:grid-cols-3">
+          <label class="block text-sm font-medium sm:col-span-3">Product
+            <input v-model="form.label.name" class="mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+          </label>
+          <label class="block text-sm font-medium sm:col-span-2">Barcode
+            <input v-model="form.label.barcode" class="mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 font-mono text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+          </label>
+          <label class="block text-sm font-medium">Price
+            <input v-model="form.label.price" class="mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+          </label>
+        </div>
+
+        <div class="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-5 dark:border-slate-800">
+          <div v-if="form.type === 'receipt'" class="grow text-lg font-bold">Total ৳ {{ total.toLocaleString() }}</div>
+          <div v-else class="grow"></div>
+          <button @click="print" :disabled="printing"
+                  class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 font-semibold text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-700 active:scale-[.98] disabled:opacity-50 cursor-pointer">
+            <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
+            {{ printing ? 'Printing…' : 'Print' }}
+          </button>
+        </div>
+      </section>
+
+      <!-- History -->
+      <aside class="h-fit rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <h2 class="font-semibold">Jobs</h2>
+          <button v-if="history.length" @click="history = []" class="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer">Clear</button>
+        </div>
+        <ul class="max-h-[480px] divide-y divide-slate-200 overflow-y-auto dark:divide-slate-800">
+          <li v-for="j in history" :key="j.id" class="flex items-center gap-3 px-5 py-3">
+            <span :class="['rounded-md px-2 py-0.5 text-xs font-semibold', badge(j.status)]">{{ j.status }}</span>
+            <div class="min-w-0 grow">
+              <div class="truncate text-sm font-medium">{{ j.title }}</div>
+              <div class="truncate text-xs text-slate-500">{{ j.error || j.printer || j.route }} · {{ j.time }}</div>
+            </div>
+          </li>
+          <li v-if="!history.length" class="px-5 py-10 text-center text-sm text-slate-500">No jobs yet</li>
+        </ul>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, reactive, ref, computed, watch, onMounted } = Vue;
+    const up = new UniversalPrint({ clientId: 'my-web-pos', clientName: 'My Web POS' });
+    const HISTORY_KEY = 'vue_print_history';
+
+    createApp({
+      setup() {
+        const types = [
+          { id: 'receipt', label: 'Receipt', route: 'invoice' },
+          { id: 'text', label: 'Text', route: 'kitchen' },
+          { id: 'label', label: 'Label', route: 'label' },
+        ];
+        const store = up.settings.store || {};
+        const state = ref('checking');           // checking | online | pair | offline
+        const loading = ref(false);
+        const printing = ref(false);
+        const error = ref('');
+        const printers = ref([]);
+        const routes = ref([]);
+        const history = ref(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'));
+        watch(history, h => localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 30))), { deep: true });
+
+        const form = reactive({
+          type: 'receipt', route: 'invoice', copies: 1, cash: true,
+          items: [{ name: 'Chicken Biriyani', qty: 2, price: 250 }, { name: 'চা (Tea)', qty: 2, price: 20 }],
+          text: `${store.storeName || 'My Shop'}\nTable 4\n--------------------\n2 x Chicken Biriyani\n2 x Tea`,
+          label: { name: 'Basmati Rice 1kg', barcode: '8901234567890', price: '180' },
+        });
+        watch(() => form.type, t => { form.route = types.find(x => x.id === t).route; });
+
+        const total = computed(() => form.items.reduce((s, i) => s + (+i.qty || 0) * (+i.price || 0), 0));
+        // Known routes plus the defaults, so a route works before it is declared.
+        const routeOptions = computed(() => {
+          const list = [...routes.value];
+          for (const k of ['invoice', 'kitchen', 'label']) if (!list.some(r => r.key === k)) list.push({ key: k, name: k });
+          return list;
+        });
+        const status = computed(() => ({
+          checking: { label: 'Checking…', color: 'bg-slate-400' },
+          online: { label: 'Connected', color: 'bg-emerald-500' },
+          pair: { label: 'Pairing needed', color: 'bg-amber-500' },
+          offline: { label: 'Offline', color: 'bg-rose-500' },
+        }[state.value]));
+
+        async function refresh() {
+          loading.value = true;
+          error.value = '';
+          try {
+            if (!(await up.isReady())) { state.value = 'pair'; error.value = 'This page needs a token.'; return; }
+            const cfg = await up.config();
+            printers.value = cfg.printers;
+            routes.value = cfg.routes;
+            state.value = 'online';
+          } catch (e) {
+            state.value = 'offline';
+            error.value = e.message;
+          } finally {
+            loading.value = false;
+          }
+        }
+
+        function buildJob() {
+          const reference = `VUE-${Date.now()}`;
+          const base = { route: form.route, reference, copies: form.copies };
+          if (form.type === 'text') return { ...base, document_type: 'text', content: form.text };
+          if (form.type === 'label') return { ...base, document_type: 'elements', elements: [
+            { type: 'text', value: form.label.name, align: 'center', bold: true },
+            { type: 'barcode', value: form.label.barcode, height: 60 },
+            form.label.price && { type: 'text', value: `Price: ${form.label.price}`, align: 'center', bold: true, size: 2 },
+          ].filter(Boolean) };
+          return { ...base, payment_method: form.cash ? 'cash' : 'card', content: {
+            store_name: store.storeName || 'My Shop',
+            header: [store.storeAddress, store.storePhone].filter(Boolean),
+            invoice_no: reference,
+            date: new Date().toLocaleString(),
+            items: form.items.filter(i => i.name),
+            total: total.value,
+            footer: [store.footer || 'Thank you!'],
+          } };
+        }
+
+        async function print() {
+          printing.value = true;
+          const entry = reactive({ id: Date.now(), title: `${form.type} · ${form.route}`, route: form.route,
+            status: 'sending', time: new Date().toLocaleTimeString(), printer: '', error: '' });
+          history.value.unshift(entry);
+          try {
+            const job = await up.print(buildJob());
+            entry.printer = job.printer_name;
+            const done = await up.waitForJob(job.job_id, { onStatus: s => (entry.status = s) });
+            entry.status = done.status;
+            entry.error = done.error || '';
+          } catch (e) {
+            entry.status = 'failed';
+            entry.error = e.message;
+          } finally {
+            printing.value = false;
+          }
+        }
+
+        const badge = s => ({
+          completed: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+          failed: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300',
+          cancelled: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+        }[s] || 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300');
+
+        onMounted(refresh);
+        return { types, form, total, routeOptions, printers, history, status, loading, printing, error, refresh, print, badge };
+      },
+    }).mount('#app');
+  </script>
+</body>
+</html>

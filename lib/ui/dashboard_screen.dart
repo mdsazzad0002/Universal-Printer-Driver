@@ -20,11 +20,12 @@ class DashboardScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
-        title: Row(children: [
+        // On desktop the sidebar already shows the brand.
+        title: MediaQuery.sizeOf(context).width >= 840 ? const Text('Dashboard') : Row(children: [
           Image.asset('assets/logo.png', height: 34, filterQuality: FilterQuality.medium),
           const SizedBox(width: 12),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Universal Print'),
+            const Text('Universal Printer'),
             Text(
               'Direct printing engine',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),

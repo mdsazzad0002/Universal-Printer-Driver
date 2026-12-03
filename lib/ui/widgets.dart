@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_services.dart';
 import '../data/models/print_job.dart';
 import '../data/models/printer.dart';
+import 'in_app_browser.dart';
 import 'theme.dart';
 
 class JobStatusChip extends StatelessWidget {
@@ -147,7 +148,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// A scrolling page whose content stays a readable width on desktop.
+/// A scrolling page that fills the available width.
 class PageListView extends StatelessWidget {
   const PageListView({super.key, required this.children, this.bottom = 24});
 
@@ -157,7 +158,7 @@ class PageListView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final side = constraints.maxWidth > 880 ? (constraints.maxWidth - 840) / 2 : 16.0;
+      final side = constraints.maxWidth >= 720 ? 24.0 : 16.0;
       return ListView(padding: EdgeInsets.fromLTRB(side, 8, side, bottom), children: children);
     },
   );
@@ -179,8 +180,15 @@ void showMessage(BuildContext context, String message, {bool error = false}) {
     ));
 }
 
-/// Opens a link in the app that handles it (WhatsApp, dialer, mail, browser).
+/// Opens a link. Web pages open inside the app (with only a back button);
+/// phone, mail and WhatsApp links go to the app that handles them.
 Future<void> openLink(BuildContext context, Uri uri) async {
+  final web = uri.scheme == 'http' || uri.scheme == 'https';
+  final whatsapp = const {'wa.me', 'api.whatsapp.com', 'whatsapp.com'}.contains(uri.host);
+  if (web && !whatsapp && inAppBrowserSupported) {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InAppBrowserScreen(uri: uri)));
+    return;
+  }
   var ok = false;
   try {
     ok = await launchUrl(uri, mode: LaunchMode.externalApplication);

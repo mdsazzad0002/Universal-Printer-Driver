@@ -44,7 +44,7 @@ class UsbDevice {
 /// kernel `usblp` driver (`/dev/usb/lp*`), Windows via installed printers
 /// (spooler, RAW).
 class UsbPrinters {
-  static const _channel = MethodChannel('com.bdsoft.universal_print/usb');
+  static const _channel = MethodChannel('com.dengrweb.universal_printer/usb');
 
   static bool get isSupported => Platform.isAndroid || Platform.isLinux || Platform.isWindows;
 

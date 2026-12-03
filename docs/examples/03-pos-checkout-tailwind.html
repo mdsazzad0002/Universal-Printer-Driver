@@ -1,0 +1,218 @@
+<!doctype html>
+<!--
+  Example 3: a POS checkout screen (Tailwind + universal-print.js).
+
+  - Reads the connection, token and store details saved by
+    02-setup-tailwind.html from localStorage.
+  - Checkout prints the invoice, plus a kitchen ticket when that option is
+    on, in one batch call. Paying cash opens the cash drawer on printers
+    set to "Open on cash payments".
+  - "No sale" opens the drawer without printing.
+  - The cart survives a page reload (localStorage).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>POS checkout · Universal Printer</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <link rel="icon" href="../assets/logo.png">
+  <script src="universal-print.js"></script>
+  <script src="../layout.js" defer></script>
+</head>
+<body data-page="pos">
+  <div id="banner" class="hidden border-b border-amber-500/20 bg-amber-500/10 px-4 py-2.5 text-center text-sm text-amber-800 dark:text-amber-200">
+    Printer not connected. <a href="02-setup-tailwind.html" class="font-semibold underline">Open printer setup →</a>
+  </div>
+
+  <div class="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:px-8 lg:grid-cols-[1fr_380px]">
+    <!-- Products -->
+    <section>
+      <div class="text-sm font-medium text-emerald-600 dark:text-emerald-400">Example 3 · Tailwind · batch printing</div>
+      <h1 id="storeName" class="mb-1 mt-2 text-3xl font-bold tracking-tight">My Shop</h1>
+      <p class="mb-6 text-slate-600 dark:text-slate-400">Tap products, choose a payment method and check out. Store details come from Printer setup.</p>
+      <div id="products" class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"></div>
+    </section>
+
+    <!-- Cart -->
+    <aside class="flex flex-col overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-200 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] dark:bg-slate-900 dark:ring-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-800">
+        <h2 class="text-lg font-semibold">Order</h2>
+        <button id="btnClear" class="text-sm text-rose-600 hover:underline cursor-pointer">Clear</button>
+      </div>
+      <ul id="cart" class="grow divide-y divide-slate-200 overflow-y-auto dark:divide-slate-800"></ul>
+
+      <div class="space-y-3 border-t border-slate-200 p-4 dark:border-slate-800">
+        <div class="flex justify-between text-sm"><span>Subtotal</span><span id="subtotal">0</span></div>
+        <div class="flex justify-between text-sm"><span>VAT 5%</span><span id="vat">0</span></div>
+        <div class="flex justify-between text-xl font-bold"><span>Total</span><span id="total">0</span></div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <label class="cursor-pointer">
+            <input type="radio" name="pay" value="cash" class="peer sr-only" checked>
+            <div class="rounded-lg py-2 text-center text-sm font-medium ring-1 ring-slate-300 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:ring-emerald-600 dark:ring-slate-700">Cash</div>
+          </label>
+          <label class="cursor-pointer">
+            <input type="radio" name="pay" value="card" class="peer sr-only">
+            <div class="rounded-lg py-2 text-center text-sm font-medium ring-1 ring-slate-300 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:ring-emerald-600 dark:ring-slate-700">Card</div>
+          </label>
+        </div>
+        <input id="table" class="w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 text-sm ring-1 ring-transparent focus:bg-white focus:ring-emerald-500 focus:outline-none dark:bg-slate-800" placeholder="Table / customer (optional)">
+
+        <button id="btnCheckout" class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 py-3.5 text-lg font-semibold text-white shadow-lg shadow-emerald-600/20 transition active:scale-[.98] disabled:opacity-50 disabled:shadow-none cursor-pointer disabled:cursor-not-allowed">Checkout &amp; print</button>
+        <button id="btnNoSale" class="w-full rounded-xl py-2.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800 cursor-pointer">No sale (open drawer)</button>
+        <p id="printStatus" class="min-h-5 text-center text-sm text-slate-500 dark:text-slate-400"></p>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const PRODUCTS = [
+      { id: 1, name: 'Chicken Biriyani', price: 250, kitchen: true, emoji: '🍛' },
+      { id: 2, name: 'Beef Tehari', price: 220, kitchen: true, emoji: '🥘' },
+      { id: 3, name: 'চা (Tea)', price: 20, kitchen: true, emoji: '🍵' },
+      { id: 4, name: 'Lemonade', price: 60, kitchen: false, emoji: '🍋' },
+      { id: 5, name: 'Water 500ml', price: 20, kitchen: false, emoji: '💧' },
+      { id: 6, name: 'Firni', price: 80, kitchen: true, emoji: '🍮' },
+    ];
+    const VAT = 0.05;
+    const CART_KEY = 'pos_cart';
+
+    const up = new UniversalPrint({ clientId: 'my-web-pos', clientName: 'My Web POS' });
+    const store = up.settings.store || {};
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const money = n => n.toLocaleString('en-BD', { maximumFractionDigits: 2 });
+
+    let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]');   // [{ id, qty }]
+    const saveCart = () => { localStorage.setItem(CART_KEY, JSON.stringify(cart)); render(); };
+
+    function totals() {
+      const lines = cart.map(c => ({ ...PRODUCTS.find(p => p.id === c.id), qty: c.qty }));
+      const subtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
+      const vat = Math.round(subtotal * VAT * 100) / 100;
+      return { lines, subtotal, vat, total: subtotal + vat };
+    }
+
+    function render() {
+      $('storeName').textContent = store.storeName || 'My Shop';
+      $('products').innerHTML = PRODUCTS.map(p => `
+        <button data-add="${p.id}" class="group rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md hover:ring-emerald-400 active:scale-95 dark:bg-slate-900 dark:ring-slate-800 dark:hover:ring-emerald-600 cursor-pointer">
+          <div class="grid size-12 place-items-center rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-2xl">${p.emoji}</div>
+          <div class="mt-3 font-medium">${esc(p.name)}</div>
+          <div class="mt-0.5 text-sm font-semibold text-emerald-600 dark:text-emerald-400">৳ ${money(p.price)}</div>
+        </button>`).join('');
+
+      const t = totals();
+      $('cart').innerHTML = t.lines.map(l => `
+        <li class="flex items-center gap-3 px-4 py-3">
+          <span class="text-xl">${l.emoji}</span>
+          <div class="grow">
+            <div class="text-sm font-medium">${esc(l.name)}</div>
+            <div class="text-xs text-slate-500">৳ ${money(l.price)} × ${l.qty}</div>
+          </div>
+          <button data-dec="${l.id}" class="size-7 rounded-full ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800 cursor-pointer">−</button>
+          <span class="w-5 text-center text-sm">${l.qty}</span>
+          <button data-add="${l.id}" class="size-7 rounded-full ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800 cursor-pointer">+</button>
+        </li>`).join('') || '<li class="p-6 text-center text-sm text-slate-500">Tap a product to add it</li>';
+      $('subtotal').textContent = money(t.subtotal);
+      $('vat').textContent = money(t.vat);
+      $('total').textContent = '৳ ' + money(t.total);
+      $('btnCheckout').disabled = t.lines.length === 0;
+    }
+
+    document.body.addEventListener('click', e => {
+      const add = e.target.closest('[data-add]')?.dataset.add;
+      const dec = e.target.closest('[data-dec]')?.dataset.dec;
+      if (add) {
+        const c = cart.find(x => x.id === +add);
+        c ? c.qty++ : cart.push({ id: +add, qty: 1 });
+        saveCart();
+      } else if (dec) {
+        const c = cart.find(x => x.id === +dec);
+        if (c && --c.qty <= 0) cart = cart.filter(x => x !== c);
+        saveCart();
+      }
+    });
+    $('btnClear').onclick = () => { cart = []; saveCart(); };
+
+    function status(text, tone = 'muted') {
+      const tones = { muted: 'text-slate-500 dark:text-slate-400', ok: 'text-emerald-600', bad: 'text-rose-600' };
+      $('printStatus').className = 'min-h-5 text-center text-sm ' + tones[tone];
+      $('printStatus').textContent = text;
+    }
+
+    $('btnCheckout').onclick = async () => {
+      const t = totals();
+      const pay = document.querySelector('input[name=pay]:checked').value;
+      const table = $('table').value.trim();
+      const invoiceNo = 'INV-' + Date.now().toString(36).toUpperCase();
+      const now = new Date().toLocaleString();
+
+      const jobs = [{
+        route: 'invoice',
+        reference: invoiceNo,                     // retrying the same sale never prints twice
+        payment_method: pay,                      // "cash" opens the drawer (printer setting)
+        content: {
+          store_name: store.storeName || 'My Shop',
+          header: [store.storeAddress, store.storePhone].filter(Boolean),
+          title: 'INVOICE',
+          invoice_no: invoiceNo,
+          date: now,
+          info: [table && { label: 'Table', value: table }, { label: 'Payment', value: pay.toUpperCase() }].filter(Boolean),
+          items: t.lines.map(l => ({ name: l.name, qty: l.qty, price: l.price })),
+          subtotal: t.subtotal, vat: t.vat, total: t.total,
+          footer: [store.footer || 'Thank you!'],
+          barcode: invoiceNo,
+        },
+      }];
+
+      const kitchenLines = t.lines.filter(l => l.kitchen);
+      if (store.kitchenTicket && kitchenLines.length) {
+        jobs.push({
+          route: 'kitchen',
+          reference: invoiceNo + '-KOT',
+          open_drawer: false,
+          document_type: 'elements',
+          elements: [
+            { type: 'text', value: 'KITCHEN ORDER', align: 'center', bold: true, size: 2 },
+            { type: 'row', left: invoiceNo, right: now },
+            table && { type: 'row', left: 'Table', right: table, bold: true },
+            { type: 'line' },
+            ...kitchenLines.map(l => ({ type: 'row', left: `${l.qty} × ${l.name}`, right: '', bold: true })),
+            { type: 'feed', lines: 2 },
+            { type: 'cut' },
+          ].filter(Boolean),
+        });
+      }
+
+      $('btnCheckout').disabled = true;
+      status('Printing…');
+      try {
+        const res = await up.printBatch(jobs);
+        const failed = res.results.filter(r => !r.success);
+        if (failed.length) throw new Error(failed.map(f => f.error).join('; '));
+        const done = await up.waitForJob(res.results[0].job_id, { onStatus: s => status(`Invoice: ${s}…`) });
+        if (done.status !== 'completed') throw new Error(done.error || done.status);
+        status(`Printed ${invoiceNo} on ${done.printer_name}`, 'ok');
+        cart = []; $('table').value = ''; saveCart();
+      } catch (e) {
+        status(e.message, 'bad');               // the cart is kept, so the cashier can retry
+        $('btnCheckout').disabled = false;
+        if (e.status === 0 || e.status === 401) $('banner').classList.remove('hidden');
+      }
+    };
+
+    $('btnNoSale').onclick = async () => {
+      try {
+        await up.openDrawer({ route: 'invoice' });
+        status('Drawer opened', 'ok');
+      } catch (e) { status(e.message, 'bad'); }
+    };
+
+    render();
+    up.isReady().then(ok => { if (!ok) $('banner').classList.remove('hidden'); })
+      .catch(() => $('banner').classList.remove('hidden'));
+  </script>
+</body>
+</html>

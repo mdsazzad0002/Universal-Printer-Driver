@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Off: the app runs lpstat / lpadmin / lpoptions (CUPS), reads
+	     /etc/cups and writes ~/.local/share/universal_print. The sandbox
+	     blocks all of that. Without the sandbox the app cannot go on the
+	     Mac App Store; ship it as a signed + notarized .dmg instead. -->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+	<!-- Local HTTP API (:8765) and the IPP system printer (:8631). -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<!-- Wi-Fi / LAN printers (TCP 9100) and IPP printers. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

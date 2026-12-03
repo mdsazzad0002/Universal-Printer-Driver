@@ -1,0 +1,217 @@
+<!doctype html>
+<!--
+  Example 2: a printer settings page for your POS (Tailwind + universal-print.js).
+
+  - Connection URL, token and store details are saved in localStorage, so
+    03-pos-checkout-tailwind.html and 04-labels-tailwind.html reuse them.
+  - Pairs with the app only when a token is needed.
+  - Lists the app's printers and lets the user choose one per print type
+    (route) from your own page, then saves that choice in the app.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Printer setup · Universal Printer</title>
+  <link rel="icon" href="../assets/logo.png">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="universal-print.js"></script>
+  <script src="../layout.js" defer></script>
+  <style type="text/tailwindcss">
+    @layer components {
+      .card { @apply rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800; }
+      .field { @apply mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 ring-1 ring-transparent focus:bg-white focus:ring-emerald-500 focus:outline-none dark:bg-slate-800 dark:focus:bg-slate-900; }
+      .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[.98] cursor-pointer disabled:opacity-50; }
+      .btn-primary { @apply bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20; }
+      .btn-ghost { @apply ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800; }
+      .step { @apply grid size-8 shrink-0 place-items-center rounded-full bg-emerald-600 text-sm font-bold text-white; }
+    }
+  </style>
+</head>
+<body data-page="setup">
+  <div class="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-8">
+    <div>
+      <div class="text-sm font-medium text-emerald-600 dark:text-emerald-400">Example 2 · Tailwind · localStorage</div>
+      <h1 class="mt-2 text-3xl font-bold tracking-tight">Printer setup</h1>
+      <p class="mt-2 text-slate-600 dark:text-slate-400">A settings page you can ship in your POS. Everything is saved in this browser.</p>
+    </div>
+
+    <!-- 1. Connection -->
+    <section class="card">
+      <div class="flex items-center gap-3"><span class="step">1</span><h2 class="text-lg font-semibold">Connection</h2></div>
+      <label class="mt-5 block text-sm font-medium" for="baseUrl">App address</label>
+      <div class="mt-1 flex gap-2">
+        <input id="baseUrl" class="field mt-0 font-mono text-sm" placeholder="http://127.0.0.1:8765">
+        <button id="btnTest" class="btn btn-primary shrink-0">Connect</button>
+      </div>
+      <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+        Same device: <code>http://127.0.0.1:8765</code> · Another device on Wi-Fi: <code>http://&lt;phone-ip&gt;:8765</code>
+        (turn on <em>Connect → Allow other devices on Wi-Fi</em> in the app).
+      </p>
+
+      <div class="mt-5 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/50">
+        <svg class="size-5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 11-7.8 7.8 5.5 5.5 0 017.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <div class="grow text-sm">
+          <div class="font-medium">Token</div>
+          <div id="tokenInfo" class="text-slate-500 dark:text-slate-400">—</div>
+        </div>
+        <button id="btnPair" class="btn btn-primary">Pair</button>
+        <button id="btnForget" class="btn text-rose-600 ring-1 ring-rose-300 hover:bg-rose-50 dark:ring-rose-900 dark:hover:bg-rose-950">Forget</button>
+      </div>
+      <div id="pairBox" class="mt-4 hidden rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 p-6 text-center ring-1 ring-amber-200 dark:from-amber-950/60 dark:to-orange-950/40 dark:ring-amber-900">
+        <div class="text-sm text-amber-900 dark:text-amber-200">Tap <strong>Allow</strong> in Universal Printer and check the code</div>
+        <div id="pairCode" class="mt-2 font-mono text-4xl font-bold tracking-[0.35em] text-amber-900 dark:text-amber-100"></div>
+        <div class="mt-2 text-xs text-amber-700 dark:text-amber-300">Waiting for approval…</div>
+      </div>
+    </section>
+
+    <!-- 2. Store details (localStorage only) -->
+    <section class="card">
+      <div class="flex items-center gap-3"><span class="step">2</span><h2 class="text-lg font-semibold">Receipt details</h2></div>
+      <p class="mt-1 pl-11 text-sm text-slate-500 dark:text-slate-400">Saved in this browser (localStorage) and printed on every receipt.</p>
+      <form id="storeForm" class="mt-5 grid gap-4 sm:grid-cols-2">
+        <label class="block text-sm font-medium">Store name <input name="storeName" class="field" placeholder="My Shop"></label>
+        <label class="block text-sm font-medium">Phone <input name="storePhone" class="field" placeholder="01700-000000"></label>
+        <label class="block text-sm font-medium sm:col-span-2">Address <input name="storeAddress" class="field" placeholder="Mirpur 10, Dhaka"></label>
+        <label class="block text-sm font-medium sm:col-span-2">Receipt footer <input name="footer" class="field" placeholder="Thank you! ধন্যবাদ"></label>
+        <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-slate-50 p-4 text-sm font-medium sm:col-span-2 dark:bg-slate-800/50">
+          <span>Also print a kitchen ticket for every sale<span class="block text-xs font-normal text-slate-500">Used by the POS checkout example</span></span>
+          <input type="checkbox" name="kitchenTicket" class="peer sr-only">
+          <span class="relative h-6 w-11 shrink-0 rounded-full bg-slate-300 transition after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:bg-emerald-500 peer-checked:after:translate-x-5 dark:bg-slate-700"></span>
+        </label>
+        <div class="sm:col-span-2"><button class="btn btn-primary">Save details</button></div>
+      </form>
+    </section>
+
+    <!-- 3. Print types -> printers -->
+    <section class="card">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3"><span class="step">3</span><h2 class="text-lg font-semibold">Printers</h2></div>
+        <button id="btnReload" class="btn btn-ghost py-1.5">Reload</button>
+      </div>
+      <p class="mt-1 pl-11 text-sm text-slate-500 dark:text-slate-400">Choose a printer for each print type. The choice is saved in Universal Printer.</p>
+      <div id="routes" class="mt-4 space-y-3">
+        <p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500 dark:bg-slate-800/50">Connect first.</p>
+      </div>
+      <button id="btnSaveRoutes" class="btn btn-primary mt-5">Save printers</button>
+    </section>
+  </div>
+
+  <script>
+    // The print types this POS uses. Change these to match your software.
+    const ROUTES = [
+      { key: 'invoice', name: 'Customer invoice', emoji: '🧾' },
+      { key: 'kitchen', name: 'Kitchen order', emoji: '🍳' },
+      { key: 'label',   name: 'Barcode label', emoji: '🏷️' },
+    ];
+
+    const up = new UniversalPrint({ clientId: 'my-web-pos', clientName: 'My Web POS' });
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toast = (m, ok) => window.UI ? UI.toast(m, ok) : alert(m);
+
+    async function refresh() {
+      $('baseUrl').value = up.baseUrl;
+      try {
+        const ping = await up.ping();
+        const ready = !ping.token_required || !!up.token;
+        $('tokenInfo').textContent = up.token
+          ? 'Paired. Token saved in this browser.'
+          : ping.token_required ? 'Required on this connection: press Pair.' : 'Not needed on this device.';
+        $('btnPair').classList.toggle('hidden', ready && !ping.token_required);
+        if (ready) await loadRoutes();
+      } catch (e) {
+        $('tokenInfo').textContent = e.message;
+        $('routes').innerHTML = `<p class="rounded-xl bg-rose-500/10 p-4 text-sm text-rose-700 ring-1 ring-rose-500/20 dark:text-rose-300">${esc(e.message)}</p>`;
+      }
+    }
+
+    async function loadRoutes() {
+      await up.syncRoutes(ROUTES.map(({ key, name }) => ({ key, name })));   // safe on every load; keeps the user's choices
+      const cfg = await up.config();
+      const options = printer => cfg.printers.map(p =>
+        `<option value="${esc(p.id)}" ${p.id === printer ? 'selected' : ''}>${esc(p.name)} · ${esc(p.protocol)} ${p.paper_width ?? ''}mm</option>`
+      ).join('');
+      const rows = cfg.routes.filter(r => ROUTES.some(x => x.key === r.key)).map(r => `
+        <div class="flex flex-wrap items-center gap-3 rounded-xl p-3 ring-1 ring-slate-200 dark:ring-slate-800">
+          <span class="grid size-10 place-items-center rounded-xl bg-slate-100 text-lg dark:bg-slate-800">${ROUTES.find(x => x.key === r.key).emoji}</span>
+          <div class="min-w-32 grow">
+            <div class="font-medium">${esc(r.name)}</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400"><code>${esc(r.key)}</code>
+              ${r.assigned ? '' : ' · <span class="text-amber-600 dark:text-amber-400">uses the default printer</span>'}</div>
+          </div>
+          <select data-route="${esc(r.key)}" class="rounded-xl border-0 bg-slate-100 px-3 py-2.5 text-sm ring-1 ring-transparent focus:ring-emerald-500 focus:outline-none dark:bg-slate-800">
+            <option value="">Default printer</option>${options(r.printer_id)}
+          </select>
+          <button data-test="${esc(r.key)}" class="btn btn-ghost">Test</button>
+        </div>`).join('');
+      $('routes').innerHTML = cfg.printers.length
+        ? rows
+        : '<p class="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 ring-1 ring-amber-500/20 dark:text-amber-200">No printers yet. Add one in the app under <strong>Printers</strong>, then press Reload.</p>';
+    }
+
+    // --- events -----------------------------------------------------------
+    $('btnTest').onclick = () => { up.save({ baseUrl: $('baseUrl').value.trim() || 'http://127.0.0.1:8765' }); refresh(); };
+    $('btnReload').onclick = refresh;
+
+    $('btnPair').onclick = async () => {
+      $('btnPair').disabled = true;
+      try {
+        await up.pair(code => { $('pairCode').textContent = code; $('pairBox').classList.remove('hidden'); });
+        toast('Paired', true);
+      } catch (e) { toast(e.message, false); }
+      $('btnPair').disabled = false;
+      $('pairBox').classList.add('hidden');
+      refresh();
+    };
+
+    $('btnForget').onclick = () => { up.save({ token: null }); toast('Token removed from this browser', true); refresh(); };
+
+    // Store details live only in localStorage.
+    const form = $('storeForm');
+    const store = up.settings.store || {};
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      if (el.type === 'checkbox') el.checked = !!store[el.name]; else el.value = store[el.name] || '';
+    }
+    form.onsubmit = e => {
+      e.preventDefault();
+      const values = {};
+      for (const el of form.elements) if (el.name) values[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim();
+      up.save({ store: values });
+      toast('Details saved in this browser', true);
+    };
+
+    $('btnSaveRoutes').onclick = async () => {
+      const routes = [...document.querySelectorAll('select[data-route]')].map(s => {
+        const { key, name } = ROUTES.find(r => r.key === s.dataset.route);
+        return { key, name, printer_id: s.value || null };   // null = default printer
+      });
+      try { await up.syncRoutes(routes); toast('Printers saved in Universal Printer', true); loadRoutes(); }
+      catch (e) { toast(e.message, false); }
+    };
+
+    $('routes').onclick = async e => {
+      const btn = e.target.closest('[data-test]');
+      if (!btn) return;
+      const key = btn.dataset.test;
+      const s = up.settings.store || {};
+      btn.disabled = true;
+      try {
+        const job = await up.print(key === 'label'
+          ? { route: key, reference: `TEST-${Date.now()}`, document_type: 'elements', elements: [
+              { type: 'text', value: s.storeName || 'My Shop', align: 'center', bold: true },
+              { type: 'barcode', value: '1234567890' },
+            ] }
+          : { route: key, reference: `TEST-${Date.now()}`, document_type: 'text',
+              content: `${s.storeName || 'My Shop'}\nTest print: ${key}\n${new Date().toLocaleString()}` });
+        const done = await up.waitForJob(job.job_id);
+        toast(done.status === 'completed' ? `Printed on ${done.printer_name}` : `${done.status}: ${done.error || ''}`, done.status === 'completed');
+      } catch (err) { toast(err.message, false); }
+      btn.disabled = false;
+    };
+
+    refresh();
+  </script>
+</body>
+</html>

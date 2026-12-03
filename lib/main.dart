@@ -22,7 +22,7 @@ class UniversalPrintApp extends StatelessWidget {
       child: ListenableBuilder(
         listenable: services.theme,
         builder: (context, _) => MaterialApp(
-          title: 'Universal Print',
+          title: 'Universal Printer',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(Brightness.light),
           darkTheme: buildTheme(Brightness.dark),

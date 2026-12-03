@@ -1,0 +1,100 @@
+<!doctype html>
+<!--
+  Example 1: the smallest possible print call. The print code is plain
+  fetch() with no library and no token (see the <script> at the bottom).
+  Works when the browser runs on the same device as Universal Printer and
+  "Require API token" is off (the default). Tailwind and layout.js only
+  style the page.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quick print · Universal Printer</title>
+  <link rel="icon" href="../assets/logo.png">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="../layout.js" defer></script>
+</head>
+<body data-page="quick">
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+    <div class="text-sm font-medium text-emerald-600 dark:text-emerald-400">Example 1 · HTML + fetch</div>
+    <h1 class="mt-2 text-3xl font-bold tracking-tight">Quick print</h1>
+    <p class="mt-2 max-w-2xl text-slate-600 dark:text-slate-400">
+      One <code>fetch()</code> call, no library and no token. Prints a sample invoice on the printer chosen for the
+      <code>invoice</code> route, or on the default printer.
+    </p>
+
+    <div class="mt-8 grid gap-6 lg:grid-cols-[360px_1fr]">
+      <!-- Try it -->
+      <section class="h-fit rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <h2 class="font-semibold">Try it</h2>
+        <label class="mt-4 block text-sm font-medium">Store name
+          <input id="store" value="My Shop" class="mt-1 w-full rounded-xl border-0 bg-slate-100 px-3 py-2.5 ring-1 ring-transparent focus:bg-white focus:ring-emerald-500 focus:outline-none dark:bg-slate-800 dark:focus:bg-slate-900">
+        </label>
+        <button id="print" class="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-3 font-semibold text-white shadow-lg shadow-emerald-600/20 transition active:scale-[.98] cursor-pointer">
+          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
+          Print test invoice
+        </button>
+        <div class="mt-5">
+          <div class="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">Response</div>
+          <pre id="out" class="max-h-72 overflow-auto rounded-xl bg-slate-100 p-3 font-mono text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300">Press the button…</pre>
+        </div>
+      </section>
+
+      <!-- The code -->
+      <section>
+        <h2 class="mb-3 font-semibold">The whole integration</h2>
+<pre data-copy class="overflow-x-auto rounded-2xl bg-slate-950 p-5 text-[13px] leading-relaxed text-slate-300 shadow-xl ring-1 ring-slate-800"><code>const res = await fetch('http://127.0.0.1:8765/api/print', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    route: 'invoice',
+    reference: 'INV-1001',        // same reference = never printed twice
+    content: {
+      store_name: 'My Shop',
+      invoice_no: 'INV-1001',
+      items: [{ name: 'Product A', qty: 2, price: 100 }],
+      total: 200,
+      footer: ['Thank you!'],
+    },
+  }),
+});
+console.log(await res.json());   // { success, job_id, status, printer_name, ... }</code></pre>
+        <div class="mt-4 rounded-2xl bg-amber-500/10 p-4 text-sm text-amber-800 ring-1 ring-amber-500/25 dark:text-amber-200">
+          Getting <code>401</code>? The app needs a token here (another device, or <em>Require API token</em> is on).
+          Use <a href="02-setup-tailwind.html" class="font-semibold underline">Printer setup</a> to pair.
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const BASE = 'http://127.0.0.1:8765';
+    const out = document.getElementById('out');
+
+    document.getElementById('print').onclick = async () => {
+      out.textContent = 'Sending…';
+      try {
+        const res = await fetch(`${BASE}/api/print`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            route: 'invoice',
+            reference: 'TEST-' + Date.now(),          // unique, so it is never skipped as a duplicate
+            content: {
+              store_name: document.getElementById('store').value || 'My Shop',
+              invoice_no: 'TEST-1',
+              items: [{ name: 'Product A', qty: 2, price: 100 }],
+              total: 200,
+              footer: ['Thank you!'],
+            },
+          }),
+        });
+        out.textContent = JSON.stringify(await res.json(), null, 2);
+      } catch (e) {
+        out.textContent = 'Universal Printer is not reachable. Is the app open?';
+      }
+    };
+  </script>
+</body>
+</html>

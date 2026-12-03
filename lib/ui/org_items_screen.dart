@@ -56,7 +56,7 @@ class OrgItemsScreen extends StatelessWidget {
                         ],
                       ]),
                     ),
-                    if (item.url != null) const Icon(Icons.open_in_new_rounded, size: 18),
+                    if (item.url != null) const Icon(Icons.chevron_right_rounded, size: 18),
                   ]),
                 ),
               ),
