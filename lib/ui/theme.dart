@@ -22,7 +22,12 @@ ThemeData buildTheme(Brightness brightness) {
     surfaceContainerLow: dark ? const Color(0xFF1A1E27) : Colors.white,
   );
   final radius = BorderRadius.circular(16);
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  final base = ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    // Symbols such as → when the main font lacks them.
+    fontFamilyFallback: const ['Noto Sans', 'DejaVu Sans'],
+  );
   // Sizes come from the Material type scale; base.textTheme only carries colors.
   final sized = Typography.englishLike2021.merge(base.textTheme);
   final text = sized.copyWith(

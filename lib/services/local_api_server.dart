@@ -50,7 +50,6 @@ class LocalApiServer extends ChangeNotifier {
 
   static const defaultPort = 8765;
   static const maxBodyBytes = 10 * 1024 * 1024;
-  static const maxBatchJobs = 20;
   static const version = '1.4.0';
   static const pairingTimeout = Duration(minutes: 3);
   static const _features = ['text', 'bangla', 'image', 'barcode', 'qr', 'cut', 'cash_drawer', 'raw'];
@@ -243,8 +242,10 @@ class LocalApiServer extends ChangeNotifier {
           });
         case 'POST /api/print/batch':
           final jobs = (await _readJson(req))['jobs'];
-          if (jobs is! List || jobs.isEmpty || jobs.length > maxBatchJobs) {
-            throw FormatException('"jobs" must be an array of 1..$maxBatchJobs print requests');
+          // No count limit: every job goes into the print queue, which prints
+          // them one after another per printer. Only the body size is capped.
+          if (jobs is! List || jobs.isEmpty) {
+            throw const FormatException('"jobs" must be a non-empty array of print requests');
           }
           final results = <Map<String, Object?>>[];
           for (final job in jobs) {

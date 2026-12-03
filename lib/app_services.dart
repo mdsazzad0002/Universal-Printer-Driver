@@ -26,6 +26,22 @@ class AppServices {
     this.desktop,
   );
 
+  /// Builds the app from services that are already set up, for tests and
+  /// screenshots (no OS printer sync, tray or Android host is started).
+  @visibleForTesting
+  AppServices.forTesting({
+    required this.printers,
+    required this.clients,
+    required this.printService,
+    required this.apiServer,
+    required this.host,
+    required this.theme,
+    required this.support,
+    required this.systemPrinter,
+    required this.osPrinters,
+    required this.desktop,
+  });
+
   final PrinterStore printers;
   final ClientStore clients;
   final PrintService printService;

@@ -354,4 +354,24 @@ void main() {
     expect(synced['unassigned'], ['barcode']);
     expect((await route())['assigned'], isFalse);
   });
+
+  test('batch has no job limit: 50 jobs are queued and all print in order', () async {
+    final jobs = [
+      for (var i = 0; i < 50; i++)
+        {'route': i.isEven ? 'invoice' : 'kitchen', 'reference': 'B-$i', 'document_type': 'text', 'content': 'Job $i'},
+    ];
+    final (status, body) = await call('POST', '/api/print/batch', body: {'jobs': jobs});
+    expect(status, 207);
+    expect(body['success'], isTrue);
+    final results = (body['results'] as List).cast<Map>();
+    expect(results, hasLength(50));
+    for (final r in results) {
+      expect((await waitDone(r['job_id'] as String)).status, JobStatus.completed);
+    }
+    expect(sent, hasLength(50));
+
+    final (empty, err) = await call('POST', '/api/print/batch', body: {'jobs': []});
+    expect(empty, 422);
+    expect(err['error'], contains('non-empty'));
+  });
 }

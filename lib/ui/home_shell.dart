@@ -252,6 +252,7 @@ class _Sidebar extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
                 child: _SidebarItem(
+                  key: ValueKey('nav-$label'),
                   icon: i == selectedIndex ? selectedIcon : icon,
                   label: label,
                   selected: i == selectedIndex,
@@ -266,7 +267,7 @@ class _Sidebar extends StatelessWidget {
 }
 
 class _SidebarItem extends StatelessWidget {
-  const _SidebarItem({required this.icon, required this.label, required this.selected, required this.onTap});
+  const _SidebarItem({super.key, required this.icon, required this.label, required this.selected, required this.onTap});
 
   final IconData icon;
   final String label;

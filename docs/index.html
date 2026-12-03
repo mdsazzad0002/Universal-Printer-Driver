@@ -47,6 +47,39 @@
 
   <div class="mx-auto max-w-6xl space-y-16 px-4 py-14 sm:px-8">
 
+    <!-- Screenshots -->
+    <section>
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="text-2xl font-bold tracking-tight">The app</h2>
+          <p class="mt-2 text-slate-600 dark:text-slate-400">Add printers once, then every print from your software goes to the right one.</p>
+        </div>
+        <div id="shotTabs" class="flex rounded-xl bg-slate-100 p-1 text-sm font-semibold dark:bg-slate-800">
+          <button data-set="desktop" class="rounded-lg px-4 py-1.5 cursor-pointer">Desktop</button>
+          <button data-set="mobile" class="rounded-lg px-4 py-1.5 cursor-pointer">Phone</button>
+        </div>
+      </div>
+
+      <div data-shots="desktop" class="mt-6">
+        <div class="overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+          <div class="flex items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+            <span class="size-3 rounded-full bg-rose-400"></span><span class="size-3 rounded-full bg-amber-400"></span><span class="size-3 rounded-full bg-emerald-400"></span>
+            <span id="shotTitle" class="ml-3 text-xs font-medium text-slate-500">Universal Printer · Dashboard</span>
+          </div>
+          <img id="shotMain" src="assets/screenshots/desktop-dashboard.png" alt="Universal Printer dashboard" class="block w-full">
+        </div>
+        <div id="shotThumbs" class="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-6"></div>
+      </div>
+
+      <div data-shots="mobile" class="mt-6 hidden">
+        <div class="flex flex-wrap justify-center gap-6">
+          <img src="assets/screenshots/mobile-dashboard.png" alt="Dashboard on a phone" class="w-56 rounded-[2rem] shadow-xl ring-8 ring-slate-900 dark:ring-slate-700">
+          <img src="assets/screenshots/mobile-printers.png" alt="Printers on a phone" class="w-56 rounded-[2rem] shadow-xl ring-8 ring-slate-900 dark:ring-slate-700">
+          <img src="assets/screenshots/mobile-jobs.png" alt="Print jobs on a phone" class="w-56 rounded-[2rem] shadow-xl ring-8 ring-slate-900 dark:ring-slate-700">
+        </div>
+      </div>
+    </section>
+
     <!-- Run -->
     <section>
       <h2 class="text-2xl font-bold tracking-tight">Run the examples</h2>
@@ -215,7 +248,7 @@ npx @tailwindcss/cli -i input.css -o tailwind.css --minify
       ['GET', '/api/config', 'Printers and routes in one call'],
       ['PUT', '/api/routes', 'Declare print types, choose printers'],
       ['POST', '/api/print', 'Print one document'],
-      ['POST', '/api/print/batch', 'Print up to 20 documents'],
+      ['POST', '/api/print/batch', 'Print any number of documents (queued)'],
       ['POST', '/api/drawer', 'Open the cash drawer'],
       ['GET', '/api/jobs/{id}', 'Job status'],
     ];
@@ -226,6 +259,32 @@ npx @tailwindcss/cli -i input.css -o tailwind.css --minify
         <td class="px-5 py-3 font-mono text-[13px]">${p}</td>
         <td class="hidden px-5 py-3 text-slate-600 sm:table-cell dark:text-slate-400">${d}</td>
       </tr>`).join('');
+
+    // Screenshot gallery.
+    const SHOTS = [
+      ['desktop-dashboard', 'Dashboard'], ['desktop-printers', 'Printers'], ['desktop-jobs', 'Print jobs'],
+      ['desktop-connect', 'Connect software'], ['desktop-menu', 'Menu'], ['desktop-dashboard-dark', 'Dark theme'],
+    ];
+    function pickShot(i) {
+      const [file, title] = SHOTS[i];
+      document.getElementById('shotMain').src = `assets/screenshots/${file}.png`;
+      document.getElementById('shotMain').alt = title;
+      document.getElementById('shotTitle').textContent = `Universal Printer · ${title}`;
+      document.querySelectorAll('#shotThumbs button').forEach((b, j) =>
+        b.className = 'overflow-hidden rounded-xl ring-2 transition cursor-pointer ' + (i === j ? 'ring-emerald-500' : 'ring-transparent opacity-70 hover:opacity-100'));
+    }
+    document.getElementById('shotThumbs').innerHTML = SHOTS.map(([file, title], i) =>
+      `<button data-i="${i}" title="${title}"><img src="assets/screenshots/${file}.png" alt="${title}" class="block aspect-[16/10] w-full object-cover object-top"></button>`).join('');
+    document.getElementById('shotThumbs').onclick = e => { const b = e.target.closest('button'); if (b) pickShot(+b.dataset.i); };
+    pickShot(0);
+
+    function pickSet(set) {
+      document.querySelectorAll('[data-shots]').forEach(el => el.classList.toggle('hidden', el.dataset.shots !== set));
+      document.querySelectorAll('#shotTabs button').forEach(b => b.className = 'rounded-lg px-4 py-1.5 cursor-pointer ' +
+        (b.dataset.set === set ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500'));
+    }
+    document.getElementById('shotTabs').onclick = e => { const b = e.target.closest('button'); if (b) pickSet(b.dataset.set); };
+    pickSet('desktop');
 
     // GitHub links come from layout.js (one place to change them).
     addEventListener('DOMContentLoaded', () => {

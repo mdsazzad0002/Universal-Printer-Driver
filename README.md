@@ -6,17 +6,28 @@ Wi-Fi/LAN or USB. See `txt` for the full roadmap.
 
 ## Download
 
-Latest release: **[Releases → latest](https://github.com/mdsazzad0002/Universal-Printer-Driver/releases/latest)**
+https://portal.likesoftbd.com/downloads
 
-| File | For |
+## Screenshots
+
+| Dashboard | Printers |
 |---|---|
-| [universal-printer.apk](https://github.com/mdsazzad0002/Universal-Printer-Driver/releases/latest/download/universal-printer.apk) | Android, any phone (recommended) |
-| [universal-printer-arm64.apk](https://github.com/mdsazzad0002/Universal-Printer-Driver/releases/latest/download/universal-printer-arm64.apk) | Android, modern 64-bit phones (smaller) |
-| [universal-printer-armv7.apk](https://github.com/mdsazzad0002/Universal-Printer-Driver/releases/latest/download/universal-printer-armv7.apk) | Android, old 32-bit phones |
-| [universal-printer-windows-x64.zip](https://github.com/mdsazzad0002/Universal-Printer-Driver/releases/latest/download/universal-printer-windows-x64.zip) | Windows 10/11, portable |
+| ![Dashboard](docs/assets/screenshots/desktop-dashboard.png) | ![Printers](docs/assets/screenshots/desktop-printers.png) |
+| **Print jobs** | **Connect software** |
+| ![Print jobs](docs/assets/screenshots/desktop-jobs.png) | ![Connect software](docs/assets/screenshots/desktop-connect.png) |
+| **Dark theme** | **Menu** |
+| ![Dashboard, dark theme](docs/assets/screenshots/desktop-dashboard-dark.png) | ![Menu](docs/assets/screenshots/desktop-menu.png) |
 
-These links always point to the newest version. On Android, allow *Install
-unknown apps* for your browser the first time.
+**On a phone**
+
+<p>
+  <img src="docs/assets/screenshots/mobile-dashboard.png" alt="Dashboard on a phone" width="240">
+  <img src="docs/assets/screenshots/mobile-printers.png" alt="Printers on a phone" width="240">
+  <img src="docs/assets/screenshots/mobile-jobs.png" alt="Print jobs on a phone" width="240">
+</p>
+
+Screenshots use demo data. Regenerate them with
+`UP_SCREENSHOTS=1 flutter test test/screenshots_test.dart`.
 
 ## MVP status (v1.0)
 

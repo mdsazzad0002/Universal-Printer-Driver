@@ -364,7 +364,13 @@ Response `202 Accepted` (`200` when it is a duplicate):
 ### `POST /api/print/batch`
 
 Sends one order to several printers in one call, for example an invoice plus
-the kitchen and bar tickets. Up to 20 jobs.
+the kitchen and bar tickets, or a whole day's labels.
+
+There is **no limit on the number of jobs**. Every job is added to the print
+queue, and each printer prints its jobs one after another in the order sent, so
+you never need to split or throttle a batch. The only limit is the request
+size (10 MB, see [Errors](#errors)); for many large images or PDFs, send
+several batches.
 
 ```json
 {
@@ -622,7 +628,7 @@ an HTTP error. Check `GET /api/jobs/{id}`.
 | GET | `/api/routes` | ✓ | Your routes and their printers |
 | PUT | `/api/routes` | ✓ | Declare / sync routes |
 | POST | `/api/print` | ✓ | Print one document |
-| POST | `/api/print/batch` | ✓ | Print up to 20 documents |
+| POST | `/api/print/batch` | ✓ | Print any number of documents (queued) |
 | POST | `/api/drawer` | ✓ | Open the cash drawer without printing |
 | GET | `/api/jobs/{job_id}` | ✓ | Job status |
 
