@@ -17,6 +17,7 @@ web app) sends JSON; the app turns it into printer commands.
 - [Document formats](#document-formats)
 - [Job status](#job-status)
 - [Sync on startup](#sync-on-startup)
+- [Website polling (server → app)](#website-polling-server--app)
 - [Errors](#errors)
 - [Endpoint reference](#endpoint-reference)
 - [Code examples](#code-examples)
@@ -593,6 +594,147 @@ Re-sync whenever your print types change, or when the user opens your
 printer settings page. Changes made in the app, such as a new printer for a
 route, apply to the next print immediately. Your software does not need to
 know about them.
+
+## Website polling (server → app)
+
+For a website or cloud POS that cannot reach the shop's device: the app
+**asks your server** for print jobs every few seconds. No port forwarding, no
+public IP, works behind any router or mobile data.
+
+In the app: **Menu → Website polling → Add server** → name, server URL, an
+optional token and the interval (3–3600 s). It keeps polling in the
+background (Android foreground service, Windows/Linux tray).
+
+**Several servers at once:** add as many as you need (e.g. your online shop,
+a food-delivery panel and an ERP). Each server has its own URL, token,
+interval, on/off switch, routes, activity log and result queue, and is
+polled independently, so one slow or broken server never holds up another.
+
+```
+ Your server                                Universal Print (each shop / device)
+ ───────────                                ────────────────────────────────────
+ jobs table  ◀── POST {device, printers, results}  every N seconds
+             ──▶ {"jobs":[...]}                    prints the jobs whose printer it has
+```
+
+### The one request: `POST <your URL>`
+
+Headers: `Content-Type: application/json`, `Authorization: Bearer <token>`
+(when a token is set), `X-Device-Id: <device id>`.
+
+```json
+{
+  "action": "poll",
+  "source":  {"id": "cloud-3f9a1c", "name": "My online shop"},
+  "device":  {"id": "DEV-m9x2k1-a7f3c2", "name": "Branch-1 counter", "platform": "android", "app_version": "1.4.0"},
+  "printers": [{"id": "PRN-...", "name": "Kitchen", "protocol": "escpos", "paper_width": 58, "is_default": false, ...}],
+  "routes":   [{"key": "kitchen", "assigned": true, "printer_id": "PRN-...", "printer_name": "Kitchen", ...}],
+  "results":  [
+    {"id": "1001", "status": "queued",    "job_id": "JOB-...", "printer_id": "PRN-...", "printer_name": "Kitchen", "at": "..."},
+    {"id": "1000", "status": "completed", "job_id": "JOB-...", "printer_id": "PRN-...", "printer_name": "Kitchen", "at": "..."},
+    {"id": "0999", "status": "skipped",   "error": "No matching printer on this device: \"Bar\"", "at": "..."}
+  ]
+}
+```
+
+Answer `200` with the jobs waiting for this device (an empty list, `{}` or an
+empty body when there are none):
+
+```json
+{
+  "jobs": [
+    {"id": "1001", "printer_name": "Kitchen", "document_type": "receipt", "content": {...}},
+    {"id": "1002", "route": "invoice",        "document_type": "text",    "content": "Hello"},
+    {"id": "1003", "printer_id": "PRN-m9x2k1-a7f3c2", "document_type": "pdf", "data": "<base64>"}
+  ],
+  "next_poll_seconds": 10
+}
+```
+
+Each job is exactly what [`POST /api/print`](#post-apiprint) takes, plus:
+
+| Field | |
+|---|---|
+| `id` | **Required.** Your job id. Results refer to it. |
+| `printer_id` | Print on this printer of the app (string, or a list: first found wins). |
+| `printer_name` | Print on the printer with this name, case-insensitive (string or list, e.g. `["Kitchen", "Kitchen 2"]`). |
+| `route` | Print on the printer the shop assigned to this route in the app (Website polling → server → Routes & printers). Routes are per server. |
+| `device_id` | Optional: only this device prints it; others report `skipped`. |
+
+`next_poll_seconds` (optional) overrides the app's interval until the next answer.
+
+### Which printer prints
+
+1. `printer_id`, then `printer_name`, then `route`: the first that exists on this device.
+2. Nothing named → the default printer.
+3. Named but not on this device → **skipped** and reported back, unless the
+   shop turned on *Use the default printer when none matches*.
+
+So several devices can poll **the same URL**: each prints only the jobs for
+its own printers, and the server sees who printed what.
+
+### Results (status flow)
+
+| `status` | Meaning | What your server should do |
+|---|---|---|
+| `queued` | Accepted; printing now. | Stop sending this job to this device. |
+| `completed` | All bytes delivered to the printer. | Mark printed. |
+| `failed` | Printer unreachable, out of paper… (`error`) | Show the error, or re-queue under a **new** id. |
+| `cancelled` | Cancelled in the app. | Mark cancelled. |
+| `skipped` | No matching printer on this device (`error`). | Keep it for another device, or fix the printer name. |
+| `rejected` | Invalid job (`error`, e.g. `"copies" must be between 1 and 20`). | Fix the job. |
+
+Results come with the next poll. They are kept on the device until your
+server answers `2xx`, so none are lost while it is down. After jobs arrive the
+app polls again within 2 s to report results quickly; on errors it backs off
+up to 5 minutes. `401`/`403` shows "token refused" in the app.
+
+**Printed once:** a job id is printed once per server and device, even if
+your server sends it again (it is stored as `reference: "<source id>:<id>"`).
+Two servers may both use the id `1001`; they do not clash. To print the same
+thing again, send it with a new id.
+
+### PHP example (one file)
+
+```php
+<?php // print-jobs.php
+header('Content-Type: application/json');
+if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer ' . getenv('PRINT_TOKEN')) {
+    http_response_code(401); exit;
+}
+$in = json_decode(file_get_contents('php://input'), true);
+$device = $in['device']['id'];
+$pdo = new PDO('mysql:host=localhost;dbname=shop', 'user', 'pass');
+
+// 1. Save results of earlier jobs.
+$upd = $pdo->prepare('UPDATE print_jobs SET status = ?, error = ?, device_id = ? WHERE id = ?');
+foreach ($in['results'] ?? [] as $r) {
+    // "skipped" by this device: leave it waiting for another device.
+    if ($r['status'] === 'skipped') continue;
+    $upd->execute([$r['status'], $r['error'] ?? null, $device, $r['id']]);
+}
+
+// 2. Send waiting jobs (not yet taken by any device).
+$rows = $pdo->query("SELECT id, payload FROM print_jobs WHERE status = 'waiting' ORDER BY id LIMIT 20");
+$jobs = [];
+foreach ($rows as $row) {
+    $jobs[] = ['id' => (string) $row['id']] + json_decode($row['payload'], true);
+}
+echo json_encode(['jobs' => $jobs]);
+```
+
+Queue a job from anywhere in your website:
+
+```php
+$pdo->prepare("INSERT INTO print_jobs (payload, status) VALUES (?, 'waiting')")->execute([json_encode([
+    'printer_name'  => 'Kitchen',
+    'document_type' => 'receipt',
+    'content'       => ['items' => [['name' => 'Burger', 'qty' => 2, 'price' => 250]]],
+])]);
+```
+
+With several devices, also skip jobs a device reported `skipped` for (store
+`skipped_by`), so it does not get them again every few seconds.
 
 ---
 

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'data/database.dart';
 import 'services/android_host.dart';
 import 'services/client_store.dart';
+import 'services/cloud_poll_service.dart';
 import 'services/desktop_background.dart';
 import 'services/local_api_server.dart';
 import 'services/os_printer_sync.dart';
@@ -24,6 +25,7 @@ class AppServices {
     this.systemPrinter,
     this.osPrinters,
     this.desktop,
+    this.cloud,
   );
 
   /// Builds the app from services that are already set up, for tests and
@@ -40,6 +42,7 @@ class AppServices {
     required this.systemPrinter,
     required this.osPrinters,
     required this.desktop,
+    required this.cloud,
   });
 
   final PrinterStore printers;
@@ -52,6 +55,9 @@ class AppServices {
   final SystemPrinter systemPrinter;
   final OsPrinterSync osPrinters;
   final DesktopBackground desktop;
+
+  /// Website / server polling: fetches print jobs from a server.
+  final CloudPollService cloud;
 
   static Future<AppServices> create({List<String> args = const []}) async {
     final db = await openAppDatabase();
@@ -85,7 +91,9 @@ class AppServices {
     await theme.load();
     final support = SupportStore(settings);
     await support.load();
-    return AppServices._(printers, clients, printService, apiServer, host, theme, support, systemPrinter, osPrinters, desktop);
+    final cloud = CloudPollService(settings: settings, printService: printService, printers: printers, clients: clients);
+    await cloud.init();
+    return AppServices._(printers, clients, printService, apiServer, host, theme, support, systemPrinter, osPrinters, desktop, cloud);
   }
 }
 

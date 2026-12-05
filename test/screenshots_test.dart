@@ -19,6 +19,7 @@ import 'package:universal_print/data/models/printer.dart';
 import 'package:universal_print/main.dart';
 import 'package:universal_print/services/android_host.dart';
 import 'package:universal_print/services/client_store.dart';
+import 'package:universal_print/services/cloud_poll_service.dart';
 import 'package:universal_print/services/desktop_background.dart';
 import 'package:universal_print/services/local_api_server.dart';
 import 'package:universal_print/services/os_printer_sync.dart';
@@ -128,6 +129,7 @@ Future<AppServices> _demoServices() async {
     systemPrinter: systemPrinter,
     osPrinters: OsPrinterSync(settings: settings, printers: printers, system: systemPrinter),
     desktop: DesktopBackground(settings: settings),
+    cloud: CloudPollService(settings: settings, printService: printService, printers: printers, clients: clients),
   );
 }
 

@@ -9,6 +9,7 @@ import '../services/support_store.dart';
 import 'about_screen.dart';
 import 'api_profiles_screen.dart';
 import 'api_screen.dart';
+import 'cloud_poll_screen.dart';
 import 'org_items_screen.dart';
 import 'system_printer_screen.dart';
 import 'theme.dart';
@@ -47,7 +48,7 @@ class _MenuScreenState extends State<MenuScreen> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(title: const Text('Menu')),
       body: ListenableBuilder(
-        listenable: Listenable.merge([s.clients, s.apiServer, s.host, s.printers, s.theme, s.support, s.systemPrinter, s.desktop]),
+        listenable: Listenable.merge([s.clients, s.apiServer, s.host, s.printers, s.theme, s.support, s.systemPrinter, s.desktop, s.cloud]),
         builder: (context, _) {
           final theme = Theme.of(context);
           final profiles = s.clients.clients.length;
@@ -128,6 +129,16 @@ class _MenuScreenState extends State<MenuScreen> with WidgetsBindingObserver {
                     title: 'Connect software',
                     subtitle: 'API on/off, port, master token, routes',
                     builder: (_) => const ApiScreen(),
+                  ),
+                  _MenuItem(
+                    icon: Icons.cloud_sync_outlined,
+                    title: 'Website polling',
+                    subtitle: s.cloud.sources.isEmpty
+                        ? 'Fetch print jobs from your websites or servers'
+                        : s.cloud.hasErrors
+                        ? '${s.cloud.activeCount} of ${s.cloud.sources.length} server(s) on; one cannot be reached'
+                        : '${s.cloud.activeCount} of ${s.cloud.sources.length} server(s) polling',
+                    builder: (_) => const CloudPollScreen(),
                   ),
                   _MenuItem(
                     icon: Icons.print_outlined,
